@@ -69,11 +69,20 @@ class ScreenshotComparisonTests(unittest.TestCase):
                     self.assertTrue((self.report.parent / "diffs" / f"fixture-{suffix}.png").exists())
 
     def test_zero_is_encoding_only(self):
-        result = self.run_comparison("0", status=0)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("no differences beyond the colour tolerance", self.report.read_text())
-        self.assertFalse((self.report.parent / "diffs").exists())
-        self.assertEqual(self.report.with_suffix(".txt").read_text(), "")
+        for metric in ("0", "0 (0)"):
+            with self.subTest(metric=metric):
+                result = self.run_comparison(metric, status=0)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("no differences beyond the colour tolerance", self.report.read_text())
+                self.assertFalse((self.report.parent / "diffs").exists())
+                self.assertEqual(self.report.with_suffix(".txt").read_text(), "")
+
+    def test_normalized_metric_uses_absolute_count(self):
+        for metric, count in (("100 (0.01)", 100), ("1600 (0.16)", 1600), ("1e2 (1e-2)", 100)):
+            with self.subTest(metric=metric):
+                result = self.run_comparison(metric)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(f"changed: {count} pixels; threshold: 5", self.report.read_text())
 
     def test_identical_files_skip_pixel_comparison(self):
         (self.baselines / "fixture.png").write_bytes(b"fake candidate")
@@ -101,7 +110,8 @@ class ScreenshotComparisonTests(unittest.TestCase):
         self.assertIn("exit 2", result.stderr)
 
     def test_invalid_counts_fail(self):
-        for metric in ("", "warning: 100", "-1", "1.5", "NaN", "Infinity", "1e999", "9007199254740992"):
+        for metric in ("", "warning: 100", "-1", "1.5", "NaN", "Infinity", "1e999", "9007199254740992",
+                       "100 (invalid)", "100 (0.01) warning", "1.5 (0.01)", "100 (0.01)\nwarning"):
             with self.subTest(metric=metric):
                 result = self.run_comparison(metric)
                 self.assertNotEqual(result.returncode, 0)
