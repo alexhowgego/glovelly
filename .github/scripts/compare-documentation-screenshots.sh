@@ -25,10 +25,12 @@ comparison_dir="$(mktemp -d "${TMPDIR:-/tmp}/glovelly-screenshot-compare.XXXXXXX
 trap 'rm -rf "$comparison_dir"' EXIT
 
 normalise_pixel_count() {
-  # ImageMagick may emit AE counts using scientific notation. Request full
-  # double precision below, then validate and format an integral count in C locale.
+  # Some ImageMagick versions append a normalized value in parentheses.
+  # Validate the entire output, then use only the absolute count.
   LC_ALL=C awk -v metric="$1" 'BEGIN {
-    if (metric !~ /^[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?$/) exit 1
+    number = "[0-9]+([.][0-9]+)?([eE][+-]?[0-9]+)?"
+    if (metric !~ ("^" number "([[:blank:]]+\\(" number "\\))?$")) exit 1
+    sub(/[[:blank:]].*$/, "", metric)
     count = metric + 0
     if (count < 0 || count > 9007199254740991 || count != int(count)) exit 1
     printf "%.0f", count
