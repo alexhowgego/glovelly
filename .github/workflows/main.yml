@@ -55,7 +55,8 @@ permissions:
 
 concurrency:
   group: glovelly-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push must not interrupt an active rollout on this ref.
+  cancel-in-progress: false
 
 env:
   GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
@@ -173,10 +174,6 @@ jobs:
             type=sha,prefix=sha-,format=long
             type=raw,value=latest,enable={{is_default_branch}}
 
-      - name: Capture deployable image URI
-        id: image
-        run: echo "uri=${IMAGE_URI}:sha-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
-
       - name: Build and optionally push container image
         id: build
         uses: docker/build-push-action@v7
@@ -192,47 +189,26 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  migrate_staging:
-    name: Migrate staging database
+      - name: Capture deployable image URI
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        id: image
+        env:
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+        run: echo "uri=${IMAGE_URI}@${IMAGE_DIGEST:?Missing pushed image digest}" >> "$GITHUB_OUTPUT"
+
+  deploy_staging:
+    name: Deploy staging
     needs: build
     runs-on: ubuntu-latest
     environment: staging
+    concurrency:
+      group: glovelly-deploy-staging
+      queue: max
     if: >-
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'workflow_dispatch' && inputs.target_environment == 'staging') ||
       (github.event_name == 'workflow_dispatch' && inputs.target_environment == 'production' && github.ref == 'refs/heads/main')
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v6
-
-      - name: Authenticate to Google Cloud
-        id: auth
-        uses: google-github-actions/auth@v3
-        with:
-          token_format: access_token
-          workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
-
-      - name: Set up gcloud
-        uses: google-github-actions/setup-gcloud@v3
-
-      - name: Run database migrations staging
-        env:
-          IMAGE_URI: ${{ needs.build.outputs.image_uri }}
-          GCP_CLOUD_RUN_SERVICE: ${{ vars.GCP_CLOUD_RUN_SERVICE }}
-          GCP_CONNECTION_STRING_SECRET_ID: ${{ vars.GCP_CONNECTION_STRING_SECRET_ID }}
-          DATABASE_MIGRATION_JOB_NAME: ${{ vars.GCP_DATABASE_MIGRATION_JOB_NAME }}
-        run: bash .github/scripts/deploy-database-migration-job.sh
-
-  deploy_staging:
-    name: Deploy staging
-    needs:
-      - build
-      - migrate_staging
-    runs-on: ubuntu-latest
-    environment: staging
 
     outputs:
       url: ${{ steps.deploy_staging.outputs.url }}
@@ -251,6 +227,19 @@ jobs:
 
       - name: Set up gcloud
         uses: google-github-actions/setup-gcloud@v3
+
+      - name: Protect staging candidate image
+        env:
+          DEPLOY_IMAGE: ${{ needs.build.outputs.image_uri }}
+        run: bash .github/scripts/update-deployment-image-tags.sh protect staging "$DEPLOY_IMAGE"
+
+      - name: Run database migrations staging
+        env:
+          IMAGE_URI: ${{ needs.build.outputs.image_uri }}
+          GCP_CLOUD_RUN_SERVICE: ${{ vars.GCP_CLOUD_RUN_SERVICE }}
+          GCP_CONNECTION_STRING_SECRET_ID: ${{ vars.GCP_CONNECTION_STRING_SECRET_ID }}
+          DATABASE_MIGRATION_JOB_NAME: ${{ vars.GCP_DATABASE_MIGRATION_JOB_NAME }}
+        run: bash .github/scripts/deploy-database-migration-job.sh
 
       - name: Deploy to Cloud Run staging
         id: deploy_staging
@@ -357,6 +346,11 @@ jobs:
           BUSINESS_LIFECYCLE_SCHEDULE: ${{ vars.BUSINESS_LIFECYCLE_SCHEDULE }}
           GCP_SCHEDULER_LOCATION: ${{ vars.GCP_SCHEDULER_LOCATION }}
         run: bash .github/scripts/deploy-business-lifecycle-job.sh
+
+      - name: Promote staging image
+        env:
+          DEPLOY_IMAGE: ${{ needs.build.outputs.image_uri }}
+        run: bash .github/scripts/update-deployment-image-tags.sh promote staging "$DEPLOY_IMAGE"
 
       - name: Comment staging URL on PR
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
@@ -493,47 +487,16 @@ jobs:
             if (existing) await github.rest.issues.updateComment({ owner: context.repo.owner, repo: context.repo.repo, comment_id: existing.id, body })
             else await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number, body })
 
-  migrate_production:
-    name: Migrate production database
+  deploy_production:
+    name: Deploy production
     needs:
       - build
       - staging_uat
     runs-on: ubuntu-latest
     environment: production
-    if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_dispatch' && inputs.target_environment == 'production' && github.ref == 'refs/heads/main')
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v6
-
-      - name: Authenticate to Google Cloud
-        id: auth
-        uses: google-github-actions/auth@v3
-        with:
-          token_format: access_token
-          workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
-
-      - name: Set up gcloud
-        uses: google-github-actions/setup-gcloud@v3
-
-      - name: Run database migrations production
-        env:
-          IMAGE_URI: ${{ needs.build.outputs.image_uri }}
-          GCP_CLOUD_RUN_SERVICE: ${{ vars.GCP_CLOUD_RUN_SERVICE }}
-          GCP_CONNECTION_STRING_SECRET_ID: ${{ vars.GCP_CONNECTION_STRING_SECRET_ID }}
-          DATABASE_MIGRATION_JOB_NAME: ${{ vars.GCP_DATABASE_MIGRATION_JOB_NAME }}
-        run: bash .github/scripts/deploy-database-migration-job.sh
-
-  deploy_production:
-    name: Deploy production
-    needs:
-      - build
-      - migrate_production
-    runs-on: ubuntu-latest
-    environment: production
+    concurrency:
+      group: glovelly-deploy-production
+      queue: max
     if: >-
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'workflow_dispatch' && inputs.target_environment == 'production' && github.ref == 'refs/heads/main')
@@ -555,6 +518,19 @@ jobs:
 
       - name: Set up gcloud
         uses: google-github-actions/setup-gcloud@v3
+
+      - name: Protect production candidate image
+        env:
+          DEPLOY_IMAGE: ${{ needs.build.outputs.image_uri }}
+        run: bash .github/scripts/update-deployment-image-tags.sh protect production "$DEPLOY_IMAGE"
+
+      - name: Run database migrations production
+        env:
+          IMAGE_URI: ${{ needs.build.outputs.image_uri }}
+          GCP_CLOUD_RUN_SERVICE: ${{ vars.GCP_CLOUD_RUN_SERVICE }}
+          GCP_CONNECTION_STRING_SECRET_ID: ${{ vars.GCP_CONNECTION_STRING_SECRET_ID }}
+          DATABASE_MIGRATION_JOB_NAME: ${{ vars.GCP_DATABASE_MIGRATION_JOB_NAME }}
+        run: bash .github/scripts/deploy-database-migration-job.sh
 
       - name: Deploy to Cloud Run production
         id: deploy_production
@@ -657,6 +633,11 @@ jobs:
           BUSINESS_LIFECYCLE_SCHEDULE: ${{ vars.BUSINESS_LIFECYCLE_SCHEDULE }}
           GCP_SCHEDULER_LOCATION: ${{ vars.GCP_SCHEDULER_LOCATION }}
         run: bash .github/scripts/deploy-business-lifecycle-job.sh
+
+      - name: Promote production image
+        env:
+          DEPLOY_IMAGE: ${{ needs.build.outputs.image_uri }}
+        run: bash .github/scripts/update-deployment-image-tags.sh promote production "$DEPLOY_IMAGE"
 
   production_smoke:
     name: Run production smoke tests

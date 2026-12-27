@@ -101,6 +101,29 @@ It currently:
 
 Workload Identity Federation is preferred because it avoids storing long-lived Google service account JSON keys in GitHub.
 
+### Retain deployed container images
+
+Cloud Run Jobs still need their image in Artifact Registry when they start a new execution. Each environment has two movable keep tags: `deployed-staging` and `deployed-staging-candidate`, or `deployed-production` and `deployed-production-candidate`.
+
+The workflow runs one rollout at a time per environment. It points the candidate tag at the new digest before migrations, then deploys the service and jobs by digest. After those steps succeed, it moves the deployed tag to the candidate digest. Both tags then protect the same image; the old digest becomes eligible for normal cleanup if no other keep tag points to it. The deployment service account uses its existing Artifact Registry Writer access to move tags.
+
+To set up retention on the existing `glovelly` repository (`glovelly-dev`, `europe-west1`):
+
+1. In Google Cloud Console, open **Artifact Registry → Repositories → glovelly → Edit Repository**. Under **Cleanup policies**, choose **Dry run** and add a **Conditional keep** policy named `KeepDeployedImages`. Set **Tag state** to **Tagged** and **Tag prefixes** to `deployed-`. Leave the age fields blank and save without changing the existing policies.
+2. Before the first rollout with these tags, set each environment's `deployed-<environment>` tag to the digest used by its service and jobs. If a job uses a tag, resolve it to a digest first. If an environment is already split across releases, finish or roll back that rollout first; protect any still-referenced digest with a temporary `deployed-` tag if needed. If an image is missing, deploy a replacement. To backfill the deployed tag:
+
+   ```bash
+   image=europe-west1-docker.pkg.dev/glovelly-dev/glovelly/glovelly
+   environment=production # or staging
+   digest=sha256:REPLACE_WITH_IMAGE_DIGEST
+   gcloud artifacts docker tags add "${image}@${digest}" \
+     "${image}:deployed-${environment}"
+   ```
+
+3. After the next cleanup evaluation (allow about a day), review the dry-run deletion candidates in Artifact Registry Data Access audit logs and confirm the protected digests are absent. This requires Artifact Registry Data Write logging. Then switch the repository back to **Delete artifacts**.
+
+If rollout fails before promotion, both digests stay protected. Rerun the failed deployment job to retry the same digest. A different digest is blocked while the candidate and deployed tags disagree. If recovering manually, finish deploying the candidate or restore the previous release. Verify the serving revisions and all job definitions reference the recovered digest before reconciling the tags: on completion, move `deployed-<environment>` to the candidate; on rollback, move `deployed-<environment>-candidate` back to the restored digest. Don't move either tag while CI is deploying to that environment. The keep policy does not discover Cloud Run references or guarantee retention of previous releases after promotion.
+
 ## Environments
 
 GitHub Environments are used for environment-specific deployment metadata and visibility. Pull requests use `staging`; main-branch deployments use `production`.
