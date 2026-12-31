@@ -93,7 +93,8 @@ internal static class InfrastructureServiceCollectionExtensions
                          AdministrativePermissions.ManageUsers,
                          AdministrativePermissions.ManageLicences,
                          AdministrativePermissions.ManageSystem,
-                         AdministrativePermissions.ManagePermissions
+                         AdministrativePermissions.ManagePermissions,
+                         AdministrativePermissions.StartStagingTestSession
                      })
             {
                 options.AddPolicy(permission, policy =>

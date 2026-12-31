@@ -249,6 +249,10 @@ jobs:
           region: ${{ env.GCP_REGION }}
           image: ${{ needs.build.outputs.image_uri }}
           env_vars: |-
+            ASPNETCORE_ENVIRONMENT=Staging
+            StagingTestSessions__Enabled=true
+            StagingTestSessions__Bucket=${{ vars.STAGING_SESSION_BUCKET }}
+            StagingTestSessions__CiSubject=${{ vars.STAGING_TEST_CI_SUBJECT }}
             App__DeploymentName=${{ vars.DEPLOYMENT_NAME }}
             App__PublicBaseUrl=${{ vars.DEPLOYMENT_URL }}
             BlobStorage__BucketName=${{ vars.GCP_BUCKET_NAME }}
@@ -291,7 +295,7 @@ jobs:
           secrets_update_strategy: merge
           flags: >-
             --allow-unauthenticated
-            --service-account=glovelly-runner@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+            --service-account=glovelly-staging-web@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
             --timeout=3600s
             --max-instances=1
 
@@ -309,9 +313,6 @@ jobs:
           GCP_CHATGPT_REDIRECT_SECRET_ID: ${{ vars.GCP_CHATGPT_REDIRECT_SECRET_ID }}
           GCP_UAT_SECRET_ID: ${{ vars.GCP_UAT_SECRET_ID }}
           CALENDAR_SYNC_JOB_NAME: ${{ vars.GCP_CALENDAR_SYNC_JOB_NAME }}
-          CALENDAR_SYNC_SCHEDULER_NAME: ${{ vars.GCP_CALENDAR_SYNC_SCHEDULER_NAME }}
-          CALENDAR_SYNC_SCHEDULE: ${{ vars.CALENDAR_SYNC_SCHEDULE }}
-          GCP_SCHEDULER_LOCATION: ${{ vars.GCP_SCHEDULER_LOCATION }}
         run: bash .github/scripts/deploy-calendar-sync-job.sh
 
       - name: Deploy intake preparation job staging
@@ -324,7 +325,6 @@ jobs:
           GCP_CONNECTION_STRING_SECRET_ID: ${{ vars.GCP_CONNECTION_STRING_SECRET_ID }}
           GCP_CHATGPT_REDIRECT_SECRET_ID: ${{ vars.GCP_CHATGPT_REDIRECT_SECRET_ID }}
           GCP_UAT_SECRET_ID: ${{ vars.GCP_UAT_SECRET_ID }}
-          GCP_SCHEDULER_LOCATION: ${{ vars.GCP_SCHEDULER_LOCATION }}
           RECEIPT_ANALYSIS_ENABLED: ${{ vars.RECEIPT_ANALYSIS_ENABLED || 'false' }}
           RECEIPT_ANALYSIS_VERTEX_AI_PROJECT_ID: ${{ vars.RECEIPT_ANALYSIS_VERTEX_AI_PROJECT_ID || env.GCP_PROJECT_ID }}
           RECEIPT_ANALYSIS_VERTEX_AI_LOCATION: ${{ vars.RECEIPT_ANALYSIS_VERTEX_AI_LOCATION || 'eu' }}
@@ -342,10 +342,18 @@ jobs:
           GCP_CHATGPT_REDIRECT_SECRET_ID: ${{ vars.GCP_CHATGPT_REDIRECT_SECRET_ID }}
           GCP_UAT_SECRET_ID: ${{ vars.GCP_UAT_SECRET_ID }}
           BUSINESS_LIFECYCLE_JOB_NAME: ${{ vars.GCP_BUSINESS_LIFECYCLE_JOB_NAME }}
-          BUSINESS_LIFECYCLE_SCHEDULER_NAME: ${{ vars.GCP_BUSINESS_LIFECYCLE_SCHEDULER_NAME }}
-          BUSINESS_LIFECYCLE_SCHEDULE: ${{ vars.BUSINESS_LIFECYCLE_SCHEDULE }}
-          GCP_SCHEDULER_LOCATION: ${{ vars.GCP_SCHEDULER_LOCATION }}
         run: bash .github/scripts/deploy-business-lifecycle-job.sh
+
+      - name: Deploy staging worker dispatcher and schedule
+        env:
+          IMAGE_URI: ${{ needs.build.outputs.image_uri }}
+          GCP_CLOUD_RUN_SERVICE: ${{ vars.GCP_CLOUD_RUN_SERVICE }}
+          GCP_SCHEDULER_LOCATION: ${{ vars.GCP_SCHEDULER_LOCATION }}
+          CALENDAR_SYNC_JOB_NAME: ${{ vars.GCP_CALENDAR_SYNC_JOB_NAME }}
+          BUSINESS_LIFECYCLE_JOB_NAME: ${{ vars.GCP_BUSINESS_LIFECYCLE_JOB_NAME }}
+          STAGING_SESSION_BUCKET: ${{ vars.STAGING_SESSION_BUCKET }}
+          STAGING_DISPATCH_CLAIMS_BUCKET: ${{ vars.STAGING_DISPATCH_CLAIMS_BUCKET }}
+        run: bash .github/scripts/deploy-staging-worker-dispatcher.sh
 
       - name: Promote staging image
         env:
@@ -361,7 +369,9 @@ jobs:
           script: |
             const marker = "<!-- glovelly-staging-preview -->";
             const body = `${marker}
-            🚀 Staging preview is ready: ${process.env.STAGING_URL}`;
+            🚀 Staging preview is ready: ${process.env.STAGING_URL}
+
+            For Calendar sync, intake recovery, or scheduled status updates, see [Testing on staging](https://handbook.glovelly.net/uat/staging-worker-sessions.html).`;
             const { owner, repo } = context.repo;
             const issue_number = context.issue.number;
             const comments = await github.paginate(github.rest.issues.listComments, {
@@ -540,6 +550,7 @@ jobs:
           region: ${{ env.GCP_REGION }}
           image: ${{ needs.build.outputs.image_uri }}
           env_vars: |-
+            StagingTestSessions__Enabled=false
             App__DeploymentName=${{ vars.DEPLOYMENT_NAME }}
             App__PublicBaseUrl=${{ vars.DEPLOYMENT_URL }}
             BlobStorage__BucketName=${{ vars.GCP_BUCKET_NAME }}
@@ -598,9 +609,6 @@ jobs:
           GCP_CONNECTION_STRING_SECRET_ID: ${{ vars.GCP_CONNECTION_STRING_SECRET_ID }}
           GCP_CHATGPT_REDIRECT_SECRET_ID: ${{ vars.GCP_CHATGPT_REDIRECT_SECRET_ID }}
           CALENDAR_SYNC_JOB_NAME: ${{ vars.GCP_CALENDAR_SYNC_JOB_NAME }}
-          CALENDAR_SYNC_SCHEDULER_NAME: ${{ vars.GCP_CALENDAR_SYNC_SCHEDULER_NAME }}
-          CALENDAR_SYNC_SCHEDULE: ${{ vars.CALENDAR_SYNC_SCHEDULE }}
-          GCP_SCHEDULER_LOCATION: ${{ vars.GCP_SCHEDULER_LOCATION }}
         run: bash .github/scripts/deploy-calendar-sync-job.sh
 
       - name: Deploy intake preparation job production
@@ -612,7 +620,6 @@ jobs:
           GCP_CLOUD_RUN_SERVICE: ${{ vars.GCP_CLOUD_RUN_SERVICE }}
           GCP_CONNECTION_STRING_SECRET_ID: ${{ vars.GCP_CONNECTION_STRING_SECRET_ID }}
           GCP_CHATGPT_REDIRECT_SECRET_ID: ${{ vars.GCP_CHATGPT_REDIRECT_SECRET_ID }}
-          GCP_SCHEDULER_LOCATION: ${{ vars.GCP_SCHEDULER_LOCATION }}
           RECEIPT_ANALYSIS_ENABLED: ${{ vars.RECEIPT_ANALYSIS_ENABLED || 'false' }}
           RECEIPT_ANALYSIS_VERTEX_AI_PROJECT_ID: ${{ vars.RECEIPT_ANALYSIS_VERTEX_AI_PROJECT_ID || env.GCP_PROJECT_ID }}
           RECEIPT_ANALYSIS_VERTEX_AI_LOCATION: ${{ vars.RECEIPT_ANALYSIS_VERTEX_AI_LOCATION || 'eu' }}
@@ -629,10 +636,19 @@ jobs:
           GCP_CONNECTION_STRING_SECRET_ID: ${{ vars.GCP_CONNECTION_STRING_SECRET_ID }}
           GCP_CHATGPT_REDIRECT_SECRET_ID: ${{ vars.GCP_CHATGPT_REDIRECT_SECRET_ID }}
           BUSINESS_LIFECYCLE_JOB_NAME: ${{ vars.GCP_BUSINESS_LIFECYCLE_JOB_NAME }}
+        run: bash .github/scripts/deploy-business-lifecycle-job.sh
+
+      - name: Deploy production worker schedules
+        env:
+          GCP_CLOUD_RUN_SERVICE: ${{ vars.GCP_CLOUD_RUN_SERVICE }}
+          CALENDAR_SYNC_JOB_NAME: ${{ vars.GCP_CALENDAR_SYNC_JOB_NAME }}
+          CALENDAR_SYNC_SCHEDULER_NAME: ${{ vars.GCP_CALENDAR_SYNC_SCHEDULER_NAME }}
+          CALENDAR_SYNC_SCHEDULE: ${{ vars.CALENDAR_SYNC_SCHEDULE }}
+          BUSINESS_LIFECYCLE_JOB_NAME: ${{ vars.GCP_BUSINESS_LIFECYCLE_JOB_NAME }}
           BUSINESS_LIFECYCLE_SCHEDULER_NAME: ${{ vars.GCP_BUSINESS_LIFECYCLE_SCHEDULER_NAME }}
           BUSINESS_LIFECYCLE_SCHEDULE: ${{ vars.BUSINESS_LIFECYCLE_SCHEDULE }}
           GCP_SCHEDULER_LOCATION: ${{ vars.GCP_SCHEDULER_LOCATION }}
-        run: bash .github/scripts/deploy-business-lifecycle-job.sh
+        run: bash .github/scripts/deploy-production-worker-schedules.sh
 
       - name: Promote production image
         env:

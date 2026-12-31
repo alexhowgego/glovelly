@@ -1,0 +1,47 @@
+.staging-tools-session {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+}
+
+.staging-tools-panel {
+  color: var(--text);
+  width: min(calc(100% - 2rem), 45rem);
+  gap: 1.25rem;
+}
+
+.staging-tools-panel[open] {
+  display: grid;
+}
+
+.staging-tools-panel::backdrop {
+  background: color-mix(in srgb, #1a1410 42%, transparent);
+}
+
+.staging-tools-panel h3,
+.staging-tools-panel p {
+  margin: 0;
+}
+
+.staging-tools-panel h3 {
+  color: var(--heading);
+  font-size: 1.1rem;
+  margin-bottom: 0.25rem;
+}
+
+.staging-tools-panel strong {
+  color: var(--heading);
+}
+
+.staging-tools-workers {
+  padding: 0;
+  margin: 0.75rem 0 0;
+  list-style: none;
+}
+
+.staging-tools-workers span {
+  color: var(--muted-strong);
+  font-size: 0.85rem;
+}

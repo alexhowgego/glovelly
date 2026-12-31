@@ -6,7 +6,8 @@ internal static class AppMetadataEndpoints
 {
     public static IEndpointRouteBuilder MapAppMetadataEndpoints(
         this IEndpointRouteBuilder app,
-        StartupSettings settings)
+        StartupSettings settings,
+        bool stagingTestSessionsEnabled)
     {
         var metadata = app.MapGroup("/app").AllowAnonymous();
 
@@ -23,6 +24,7 @@ internal static class AppMetadataEndpoints
             {
                 title,
                 deploymentName,
+                stagingTestSessionsEnabled,
                 commitId = string.IsNullOrWhiteSpace(settings.BuildCommitId)
                     ? null
                     : settings.BuildCommitId.Trim(),

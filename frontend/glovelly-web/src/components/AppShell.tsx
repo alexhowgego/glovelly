@@ -41,6 +41,7 @@ type AppShellProps = {
   onOpenSellerProfile: () => void
   onOpenConnectedServices: () => void
   onOpenUserSettings: () => void
+  onOpenStagingTools?: () => void
   onProfileMenuToggle: () => void
   onUnifiedIntakeOpen: () => void
   onSectionChange: (section: AppSection) => void
@@ -74,6 +75,7 @@ export function AppShell({
   onOpenSellerProfile,
   onOpenConnectedServices,
   onOpenUserSettings,
+  onOpenStagingTools,
   onProfileMenuToggle,
   onUnifiedIntakeOpen,
   onSectionChange,
@@ -292,6 +294,16 @@ export function AppShell({
                       >
                         Settings
                       </button>
+                      {onOpenStagingTools && (
+                        <button
+                          className="ghost-button profile-settings"
+                          onClick={onOpenStagingTools}
+                          role="menuitem"
+                          type="button"
+                        >
+                          Staging tools
+                        </button>
+                      )}
                       <button
                         className="ghost-button profile-signout"
                         onClick={onSignOut}

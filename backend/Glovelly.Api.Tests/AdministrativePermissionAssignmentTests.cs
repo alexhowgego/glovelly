@@ -10,6 +10,36 @@ namespace Glovelly.Api.Tests;
 public sealed class AdministrativePermissionAssignmentTests
 {
     [Fact]
+    public async Task StagingTesterCanBeGrantedAndRevokedThroughAuditedAssignment()
+    {
+        await using var db = CreateContext();
+        var tester = new User { Id = Guid.NewGuid(), Email = "tester@example.test", IsActive = true };
+        var admin = new User { Id = Guid.NewGuid(), Email = "admin@example.test", IsActive = true };
+        db.Users.AddRange(tester, admin);
+        db.UserAdministrativePermissionSets.Add(new UserAdministrativePermissionSet
+        {
+            UserId = admin.Id, PermissionSet = AdministrativePermissionSet.SuperAdministrator
+        });
+        var token = TestContext.Current.CancellationToken;
+        await db.SaveChangesAsync(token);
+        var service = CreateService(db);
+        var actor = new AdministrativeChangeActor(admin.Id, admin.Email, "User");
+
+        Assert.Equal(AdministrativeAssignmentResult.Changed,
+            await service.AssignAsync(tester.Id, [AdministrativePermissionSet.StagingTester], actor, null, token));
+        var assignment = await db.UserAdministrativePermissionSets.SingleAsync(value => value.UserId == tester.Id, token);
+        Assert.Equal(AdministrativePermissions.StartStagingTestSession,
+            Assert.Single(AdministrativePermissionSets.Resolve([assignment.PermissionSet])));
+
+        Assert.Equal(AdministrativeAssignmentResult.Changed, await service.AssignAsync(tester.Id, [], actor, null, token));
+        Assert.False(await db.UserAdministrativePermissionSets.AnyAsync(value => value.UserId == tester.Id, token));
+        var changes = await db.AdministrativePermissionChanges.ToListAsync(token);
+        Assert.Equal(2, changes.Count);
+        Assert.Contains(changes, change => change.NewSets.Contains("StagingTester", StringComparison.Ordinal));
+        Assert.Contains(changes, change => change.PreviousSets.Contains("StagingTester", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public async Task BootstrapRejectsMissingAndInactiveTargets()
     {
         await using var db = CreateContext();

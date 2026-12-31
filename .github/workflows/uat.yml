@@ -22,6 +22,10 @@ on:
         required: false
         type: boolean
         default: true
+      require_worker_session:
+        description: Open a staging worker window for a suite that depends on scheduled jobs
+        type: boolean
+        default: false
       artifact_name:
         description: Diagnostics artifact name
         required: false
@@ -52,6 +56,10 @@ on:
         required: true
         default: true
         type: boolean
+      require_worker_session:
+        description: Open a staging worker window for a suite that depends on scheduled jobs
+        type: boolean
+        default: false
       artifact_name:
         description: Diagnostics artifact name
         required: true
@@ -130,6 +138,10 @@ jobs:
 
       - name: Verify UAT configuration
         run: |
+          if [ "${{ inputs.require_worker_session }}" = "true" ] && [ "${{ inputs.environment_name }}" != "staging" ]; then
+            echo "A worker test session is supported only in staging."
+            exit 1
+          fi
           if [ -z "$GLOVELLY_UAT_BASE_URL" ]; then
             echo "GLOVELLY_UAT_BASE_URL is not configured. Add DEPLOYMENT_URL as an environment variable."
             exit 1
@@ -142,6 +154,24 @@ jobs:
             echo "GLOVELLY_UAT_INVOICE_RECIPIENT_EMAIL is not configured. Add it as a controlled staging environment variable."
             exit 1
           fi
+
+      - name: Authenticate staging worker session request
+        if: inputs.require_worker_session && inputs.environment_name == 'staging'
+        id: staging_worker_auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: glovelly-staging-test-ci@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+          token_format: id_token
+          id_token_audience: ${{ vars.DEPLOYMENT_URL }}/app/staging-test-session/ci
+          create_credentials_file: false
+          export_environment_variables: false
+
+      - name: Open staging worker session
+        if: inputs.require_worker_session && inputs.environment_name == 'staging'
+        env:
+          STAGING_TEST_CI_TOKEN: ${{ steps.staging_worker_auth.outputs.id_token }}
+        run: bash .github/scripts/start-staging-worker-session.sh "$GLOVELLY_UAT_BASE_URL" 30
 
       - name: Run Playwright UAT suite
         run: |

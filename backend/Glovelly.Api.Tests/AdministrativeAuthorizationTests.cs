@@ -44,6 +44,7 @@ public sealed class AdministrativeAuthorizationTests
 
         Assert.True(await IsAllowedAsync(handler, principal, AdministrativePermissions.ManageUsers));
         Assert.False(await IsAllowedAsync(handler, principal, AdministrativePermissions.ManageLicences));
+        Assert.False(await IsAllowedAsync(handler, principal, AdministrativePermissions.StartStagingTestSession));
         db.UserAdministrativePermissionSets.Remove(assignment);
         await db.SaveChangesAsync(token);
         Assert.False(await IsAllowedAsync(handler, principal, AdministrativePermissions.ManageUsers));
@@ -51,6 +52,28 @@ public sealed class AdministrativeAuthorizationTests
         user.IsActive = false;
         await db.SaveChangesAsync(token);
         Assert.False(await IsAllowedAsync(handler, principal, AdministrativePermissions.ManageUsers));
+    }
+
+    [Fact]
+    public async Task StagingTesterRevocationAppliesToAnExistingPrincipal()
+    {
+        var token = TestContext.Current.CancellationToken;
+        await using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options);
+        var user = new User { Id = Guid.NewGuid(), Email = "tester@example.test", IsActive = true };
+        var assignment = new UserAdministrativePermissionSet
+        {
+            UserId = user.Id, PermissionSet = AdministrativePermissionSet.StagingTester
+        };
+        db.AddRange(user, assignment);
+        await db.SaveChangesAsync(token);
+        var principal = new ClaimsPrincipal(new ClaimsIdentity([new Claim(GlovellyClaimTypes.UserId, user.Id.ToString())], "test"));
+        var handler = new AdministrativePermissionHandler(db, new CurrentUserAccessor());
+
+        Assert.True(await IsAllowedAsync(handler, principal, AdministrativePermissions.StartStagingTestSession));
+        db.Remove(assignment);
+        await db.SaveChangesAsync(token);
+        Assert.False(await IsAllowedAsync(handler, principal, AdministrativePermissions.StartStagingTestSession));
     }
 
     private static async Task<bool> IsAllowedAsync(

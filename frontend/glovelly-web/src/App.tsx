@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { canManageUsers } from './adminAccess'
 import { LicencesSection } from './components/LicencesSection'
 import { useEntitlements } from './hooks/useEntitlements'
@@ -76,6 +76,8 @@ import type {
 import './App.css'
 import './recordOverviews.css'
 
+const StagingToolsModal = lazy(() => import('./components/StagingToolsModal'))
+
 function getCurrentMonthValue() {
   return new Date().toISOString().slice(0, 7)
 }
@@ -98,6 +100,7 @@ type AppProps = {
 
 function App({ appMetadata }: AppProps) {
   const [activeSection, setActiveSectionState] = useState<AppSection>(() => sectionFromPath(window.location.pathname))
+  const [isStagingToolsOpen, setIsStagingToolsOpen] = useState(false)
   const [status, setStatus] = useState('Checking your session...')
   const [isLoading, setIsLoading] = useState(false)
   const [isApiConnected, setIsApiConnected] = useState(false)
@@ -129,6 +132,16 @@ function App({ appMetadata }: AppProps) {
   const [isForScoreLibraryUploading, setIsForScoreLibraryUploading] = useState(false)
 
   const isAdmin = canManageUsers(authUser?.permissions)
+  const simulateStagingTools = import.meta.env.DEV && !appMetadata.stagingTestSessionsEnabled && isAdmin
+  const canOpenStagingTools = simulateStagingTools || (
+    appMetadata.stagingTestSessionsEnabled === true &&
+    (authUser?.permissions?.includes('StartStagingTestSession') ?? false)
+  )
+
+  useEffect(() => {
+    if (!canOpenStagingTools) setIsStagingToolsOpen(false)
+  }, [canOpenStagingTools])
+
   const canManageLicences = authUser?.permissions?.includes('ManageLicences') ?? false
   useEffect(() => {
     if (authUser && activeSection === 'licences' && !canManageLicences) setActiveSection('gigs')
@@ -1137,6 +1150,12 @@ function App({ appMetadata }: AppProps) {
     openSellerProfileModal(sellerProfileNotice)
   }
 
+  const openStagingTools = () => {
+    profileMenuRef.current?.querySelector<HTMLButtonElement>('.profile-trigger')?.focus()
+    closeProfileMenu()
+    setIsStagingToolsOpen(true)
+  }
+
   const openGigImports = () => {
     closeProfileMenu()
     if (selectedGigImportBatchId) {
@@ -1819,6 +1838,7 @@ function App({ appMetadata }: AppProps) {
       onOpenSellerProfile={openSellerProfile}
       onOpenConnectedServices={openConnectedServices}
       onOpenUserSettings={openUserSettings}
+      onOpenStagingTools={canOpenStagingTools ? openStagingTools : undefined}
       onProfileMenuToggle={toggleProfileMenu}
         onUnifiedIntakeOpen={unifiedIntake.open}
       onSectionChange={setActiveSection}
@@ -1828,6 +1848,15 @@ function App({ appMetadata }: AppProps) {
       sellerProfile={sellerProfile}
       themePreference={themePreference}
     >
+      {canOpenStagingTools && isStagingToolsOpen && (
+        <Suspense fallback={null}>
+          <StagingToolsModal
+            simulated={simulateStagingTools}
+            onClose={() => setIsStagingToolsOpen(false)}
+            onSessionExpired={expireSession}
+          />
+        </Suspense>
+      )}
       <ExpenseStatementModal
         clientName={
           (expenseStatementGigs[0]

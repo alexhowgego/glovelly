@@ -49,6 +49,7 @@ export async function loadAppMetadata(): Promise<AppMetadata> {
       deploymentName: metadata.deploymentName?.trim() || null,
       commitId: metadata.commitId?.trim() || null,
       buildTimestamp: metadata.buildTimestamp?.trim() || null,
+      stagingTestSessionsEnabled: metadata.stagingTestSessionsEnabled === true,
     }
   } catch {
     return {

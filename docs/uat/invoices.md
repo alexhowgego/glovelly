@@ -1,5 +1,7 @@
 # Invoice UAT Journeys
 
+When testing **scheduled** invoice status advancement in staging, [start or join a test session](staging-worker-sessions.md) first. The business lifecycle job checks every fifteen minutes while it is active. Manual invoice changes do not need a test session.
+
 ## Purpose
 
 Use these journeys when a change may affect invoice creation, generated invoice lines, PDF preview/download, status changes, email delivery, Google Drive publishing, or linked gig behavior.

@@ -882,4 +882,7 @@ export type AppMetadata = {
   deploymentName: string | null
   commitId: string | null
   buildTimestamp: string | null
+  stagingTestSessionsEnabled?: boolean
 }
+
+export type StagingTestSession = { expiresAt: string | null; serverTime: string }

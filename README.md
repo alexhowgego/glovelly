@@ -298,7 +298,7 @@ The workflow:
 - Passes Vertex AI interpretation project/location/model variables and optional set-list chart-ranking variables; the runtime service account needs Vertex AI access for either feature
 - Deploys `main` to the `glovelly` Cloud Run service
 - Deploys each internal pull request to the shared `glovelly-staging` Cloud Run service and comments the preview URL on the PR
-- Deploys the Calendar sync, Business lifecycle, and intake preparation Cloud Run Jobs and Cloud Scheduler triggers for eligible environments. The intake job uses the same `ReceiptAnalysis` settings as the web service; its five-minute scheduler is a recovery path for persisted work when the interactive service scales down.
+- Deploys the Calendar sync, Business lifecycle, and intake preparation Cloud Run Jobs. Production deploys direct schedules; staging deploys one Scheduler trigger for the dispatcher, which launches jobs during shared [worker test sessions](docs/engineering/staging-worker-sessions.md). Provision staging IAM and storage before the first deployment. The intake job uses the same `ReceiptAnalysis` settings as the web service, and the scheduled job recovers persisted work after the interactive service scales down.
 
 The image is published to the Google Artifact Registry image configured in `.github/workflows/main.yml`.
 

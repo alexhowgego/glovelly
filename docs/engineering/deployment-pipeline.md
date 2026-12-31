@@ -73,11 +73,11 @@ The deployed container can run the same command via the published worker DLL:
 dotnet worker/Glovelly.Worker.dll business-lifecycle advance
 ```
 
-The CI deployment creates or updates Cloud Run Jobs for these commands and Cloud Scheduler HTTP triggers that invoke the jobs. Each job uses the same image, runtime service account, environment variables, and Secret Manager bindings as the Cloud Run service.
+The CI deployment creates or updates Cloud Run Jobs for these commands. The production deploy manages three direct Cloud Scheduler triggers; the staging deploy manages the private [staging worker dispatcher](staging-worker-sessions.md) and its single Scheduler trigger. The jobs use the release image and worker runtime settings; the staging dispatcher has a separate identity and no business database or Secret Manager bindings.
 
-The default job name is `<cloud-run-service>-calendar-sync`; the default scheduler name is `<job-name>-schedule`; the default schedule is every five minutes. These can be overridden per GitHub Environment with `GCP_CALENDAR_SYNC_JOB_NAME`, `GCP_CALENDAR_SYNC_SCHEDULER_NAME`, `CALENDAR_SYNC_SCHEDULE`, and `GCP_SCHEDULER_LOCATION` variables.
+The default Calendar sync job name is `<cloud-run-service>-calendar-sync` and can be overridden with `GCP_CALENDAR_SYNC_JOB_NAME`. The production trigger defaults to `<job-name>-schedule` every five minutes, with overrides via `GCP_CALENDAR_SYNC_SCHEDULER_NAME` and `CALENDAR_SYNC_SCHEDULE`. Use `GCP_SCHEDULER_LOCATION` to override the Scheduler region for either environment.
 
-The default Business lifecycle job name is `<cloud-run-service>-business-lifecycle`; the default scheduler name is `<job-name>-schedule`; the default schedule is every fifteen minutes. These can be overridden per GitHub Environment with `GCP_BUSINESS_LIFECYCLE_JOB_NAME`, `GCP_BUSINESS_LIFECYCLE_SCHEDULER_NAME`, `BUSINESS_LIFECYCLE_SCHEDULE`, and `GCP_SCHEDULER_LOCATION` variables.
+The default Business lifecycle job name is `<cloud-run-service>-business-lifecycle` and can be overridden with `GCP_BUSINESS_LIFECYCLE_JOB_NAME`. The production trigger defaults to `<job-name>-schedule` every fifteen minutes, with overrides via `GCP_BUSINESS_LIFECYCLE_SCHEDULER_NAME` and `BUSINESS_LIFECYCLE_SCHEDULE`. Staging cadences are defined by the dispatcher.
 
 ## GitHub Actions
 

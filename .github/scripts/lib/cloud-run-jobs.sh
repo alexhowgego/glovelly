@@ -85,32 +85,22 @@ upsert_scheduler_http_trigger() {
   local scheduler_location="$2"
   local schedule="$3"
   local time_zone="$4"
-  local job_name="$5"
-  local oauth_service_account="$6"
+  local uri="$5"
+  shift 5
 
-  local scheduler_uri="https://${GCP_REGION}-run.googleapis.com/apis/run.googleapis.com/v1/namespaces/${GCP_PROJECT_ID}/jobs/${job_name}:run"
-
+  local operation=create
   if gcloud scheduler jobs describe "$scheduler_name" --project "$GCP_PROJECT_ID" --location "$scheduler_location" >/dev/null 2>&1; then
-    gcloud scheduler jobs update http "$scheduler_name" \
-      --project "$GCP_PROJECT_ID" \
-      --location "$scheduler_location" \
-      --schedule "$schedule" \
-      --time-zone "$time_zone" \
-      --uri "$scheduler_uri" \
-      --http-method POST \
-      --oauth-service-account-email "$oauth_service_account" \
-      --oauth-token-scope "https://www.googleapis.com/auth/cloud-platform"
-  else
-    gcloud scheduler jobs create http "$scheduler_name" \
-      --project "$GCP_PROJECT_ID" \
-      --location "$scheduler_location" \
-      --schedule "$schedule" \
-      --time-zone "$time_zone" \
-      --uri "$scheduler_uri" \
-      --http-method POST \
-      --oauth-service-account-email "$oauth_service_account" \
-      --oauth-token-scope "https://www.googleapis.com/auth/cloud-platform"
+    operation=update
   fi
+
+  gcloud scheduler jobs "$operation" http "$scheduler_name" \
+    --project "$GCP_PROJECT_ID" \
+    --location "$scheduler_location" \
+    --schedule "$schedule" \
+    --time-zone "$time_zone" \
+    --uri "$uri" \
+    --http-method POST \
+    "$@"
 }
 
 print_recent_job_logs() {

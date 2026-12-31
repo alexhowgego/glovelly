@@ -2,6 +2,7 @@ export const administrativePermissionOptions = [
   { value: 'UserAdministrator', label: 'User Administrator' },
   { value: 'LicenseAdministrator', label: 'Licence Administrator' },
   { value: 'SuperAdministrator', label: 'Super Administrator' },
+  { value: 'StagingTester', label: 'Staging Tester' },
 ] as const
 
 export function formatAdministrativePermission(value: string) {
