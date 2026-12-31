@@ -10,7 +10,7 @@ Glovelly SHALL keep a root changelog with an `Unreleased` section for reviewable
 ### Requirement: Explicit release intent
 Production promotion SHALL require an authorised push of a canonical stable `vMAJOR.MINOR.PATCH` tag, resolved to a commit reachable from `main`. A workflow controlled from `main` SHALL verify the original push, immutable tag identity, and match to the top numbered section of the tagged commit's changelog.
 
-GitHub SHALL restrict `v*` tag creation to the release owner and block routine tag updates and deletions. Production access SHALL be restricted to the trusted release workflow running from `main` in the production environment. The authorised tag push SHALL serve as approval without a second manual environment approval.
+GitHub SHALL restrict `v*` tag creation to the release owner and block routine tag updates and deletions. The product release pipeline SHALL enter the production environment only from the trusted controller on `main`. The authorised tag push SHALL serve as approval without a second manual environment approval. Google Cloud identity isolation is tracked separately in GitHub issue #316.
 
 #### Scenario: Establish the baseline
 - **WHEN** `v1.0.0` is pushed or presented for retry
@@ -38,7 +38,7 @@ Production SHALL use the immutable registry digest recorded by a successful trus
 ### Requirement: Traceable publication and retry
 Production release operations SHALL be serialized and retain the accepted version, commit and digest before production changes begin. Older or conflicting requests SHALL be rejected, and retries SHALL reuse the recorded candidate. GitHub Release publication SHALL occur only after production smoke succeeds, using the tagged changelog section with source commit and digest recorded.
 
-The attempt record SHALL be stored in private Google Cloud Storage, with write access scoped to the production release identity. Updating the record SHALL use a generation precondition so a stale writer cannot overwrite a newer attempt.
+The attempt record SHALL be stored in private Google Cloud Storage, using the existing deployer identity pending the IAM split in GitHub issue #316. Updating the record SHALL use a generation precondition so a stale writer cannot overwrite a newer attempt.
 
 #### Scenario: Retry a partial release
 - **WHEN** a release fails after acceptance or publication is interrupted

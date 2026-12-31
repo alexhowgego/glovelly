@@ -45,6 +45,8 @@ The staging workflow enables `StagingTestSessions`, sets `ASPNETCORE_ENVIRONMENT
 
 For a staging UAT workflow that needs workers, opt in with `require_worker_session: true`. The workflow asks for at least 30 minutes remaining immediately before Playwright starts; a shorter live session is not renewed. The normal PR documentation capture signs in as Glovelly Docs, checks that Staging tools is absent, and compares its candidates with the approved screenshots. It does not request a worker session.
 
+For the hosted worker-session rehearsal, use **Actions → Glovelly UAT → Run workflow**. This manual entry point always targets staging and requests a worker session. Use the optional trait filter if you only need to run a selected suite.
+
 ## Rollback and monitoring
 
 If the dispatcher misbehaves, pause `glovelly-staging-worker-dispatcher` in Cloud Scheduler and let submitted jobs finish. It's fine to leave staging jobs idle while fixing the issue. If direct scheduling must be restored, redeploy the last staging release before this change and resume its direct triggers if still paused. Pause the direct triggers again before retrying the cutover, and resume the dispatcher trigger if it was paused during rollback.

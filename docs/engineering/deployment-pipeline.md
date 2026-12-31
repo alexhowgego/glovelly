@@ -34,10 +34,11 @@ The release order is:
 2. Execute pending migrations against staging.
 3. Deploy the staging service revision.
 4. Run staging UAT.
-5. Pass the production environment approval/gate.
+5. Accept a protected version tag for the exact staging-tested commit.
 6. Execute the exact same migration artifact against production.
 7. Deploy the production service revision.
 8. Run production smoke tests.
+9. Publish the matching changelog notes as a GitHub Release.
 
 If migration execution fails, the corresponding service revision is not deployed. The workflow prints recent Cloud Run Job logs to make the failure actionable.
 
@@ -126,7 +127,7 @@ If rollout fails before promotion, both digests stay protected. Rerun the failed
 
 ## Environments
 
-GitHub Environments are used for environment-specific deployment metadata and visibility. Pull requests use `staging`; main-branch deployments use `production`.
+GitHub Environments are used for environment-specific deployment metadata and visibility. Internal pull requests and `main` CI use `staging`; the trusted tag release controller on `main` uses `production`.
 
 Important distinction:
 
@@ -135,6 +136,27 @@ Important distinction:
 - Google Secret Manager and Cloud Run configuration are the source for runtime secrets and production application configuration where possible.
 
 Avoid duplicating secret ownership unnecessarily. Runtime secrets should generally live with the runtime platform.
+
+## Tagged Production Releases
+
+The annotated `v1.0.0` at `c6ee3c4393edb1472a87945f5601726266c85493` records the adopted production baseline. It has no publication or deployment action. The first prospective release is `v1.0.1`.
+
+### One-time setup
+
+- Configure `RELEASE_OWNER_ID` as the release owner's numeric GitHub account ID. Restrict creation of `v*` tags to the release owner (the sole repository admin), and enforce separate update/deletion rules with no routine bypass. Review creation bypass if repository administration changes.
+- Allow only the `main` branch in the `production` environment. The tag push is approval; no environment reviewer is required.
+- Set production environment variable `RELEASE_STATE_BUCKET` to the private bucket for `glovelly-production-release.json`. The existing deployer requires object read, create and replace permissions in that bucket. The state is updated with generation preconditions; do not edit or remove it to unblock an ordinary retry. The deployer is still shared across workflows; Google Cloud isolation is tracked in [#316](https://github.com/alexhowgego/glovelly/issues/316).
+- Leave repository variable `TAG_RELEASES_ENABLED` unset until rehearsal. The controller will verify the tag and inspect staging evidence without entering the production environment. Confirm the tag-only request, exact source, staging candidate and expected production skip before setting it to `true`. Rerun the verified controller or rerun the original request as the release owner to activate promotion.
+
+### Prepare, promote, and retry
+
+1. Review `Unreleased` in `CHANGELOG.md`, choose the version, move the notes into a dated top version section, and merge. A changelog-only merge also runs staging. For the initial cutover, let any production runs of the old workflow finish before merging.
+2. Wait for the `main` workflow for the exact merge commit to succeed. Its immutable candidate artifact identifies the source, serving staging revision, and digest. UAT checks Cloud Run's `K_REVISION` via `/app/metadata` at the configured test URL before and after browser tests. An internal PR or manual staging run is not eligible.
+3. Push the annotated matching tag at that tested commit. The controller verifies owner intent and evidence once and hands the verified request to the production job. Production checks that the tag has not moved before recording the accepted release, then deploys the same digest through migrations, the API, jobs, and schedules. It confirms the serving revision around production smoke and publishes the tagged notes. Production sets `App__ReleaseVersion` to the tag and validates it against the notes bundled in the image. Staging leaves the setting empty.
+4. If production fails, inspect the failed step and live revision, then retry the same release. Re-run **all jobs** of the release controller to reacquire its production lock and revalidate. The accepted digest is reused, and a deployment already recorded as complete skips migrations and deployment on retry. GitHub publication can be reconciled if it succeeded before the workflow recorded completion.
+5. Candidate evidence expires after 14 days. Re-run **all jobs** on the original `main` push before tagging if its evidence expires, and verify the new attempt's UAT and evidence. Do not deploy a freshly rebuilt digest without successful staging UAT. The `deployed-release-candidate-<run>-<attempt>` keep tags retain tested images independently of the moving staging tags. Periodically remove those candidate-specific tags after the evidence expires, keeping any needed by an incomplete rollout; do not remove either environment's deployed or rollout candidate tag.
+
+If production needs immediate recovery, check migration compatibility before restoring a previous digest. Reconcile the service, jobs and keep tags using the retention procedure above. A failed accepted release blocks subsequent releases until it is finished or an operator has reconciled the state; an absent GitHub Release alone does not establish that production was untouched.
 
 ## Runtime Configuration
 

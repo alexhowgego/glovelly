@@ -9,6 +9,7 @@ import type {
 } from '../types'
 import { formatBuildMetadata } from '../formatters'
 import type { DashboardCard } from '../dashboardCards'
+import { ProductReleaseNotes } from './ProductReleaseNotes'
 
 export type AppNavigationItem = {
   id: AppSection
@@ -354,9 +355,13 @@ export function AppShell({
           </a>
         </nav>
         <p className="build-meta">
-          {appMetadata.deploymentName ? `${appMetadata.deploymentName} \u2022 ` : ''}
-          {formatBuildMetadata(appMetadata.commitId, appMetadata.buildTimestamp)}
+          {appMetadata.releaseVersion
+            ? `Glovelly ${appMetadata.releaseVersion}`
+            : `${appMetadata.deploymentName ? `${appMetadata.deploymentName} \u2022 ` : ''}${formatBuildMetadata(appMetadata.commitId, appMetadata.buildTimestamp)}`}
         </p>
+        {authUser && appMetadata.releaseVersion && (
+          <ProductReleaseNotes key={appMetadata.releaseVersion} version={appMetadata.releaseVersion} />
+        )}
       </div>
 
       <button

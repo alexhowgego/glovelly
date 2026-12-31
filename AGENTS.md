@@ -7,7 +7,7 @@ Compact, repo-specific context for future OpenCode sessions. Keep only facts an 
 - Glovelly is a personal business platform for authenticated music-work admin: clients, gigs, expenses/receipts, invoices, seller profile, Google Drive/email delivery, admin users, and a small MCP surface.
 - Backend: ASP.NET Core minimal API on .NET 10, EF Core, PostgreSQL when `ConnectionStrings:Glovelly` exists, EF in-memory otherwise. Shared package versions live in `Directory.Packages.props`; target framework/nullable/implicit usings live in `Directory.Build.props`.
 - Frontend: React 19 + TypeScript + Vite in `frontend/glovelly-web`; independent Astro sites live in `frontend/glovelly-landing` and `frontend/glovelly-guide`. `npm run build` is `tsc -b && vite build` for the authenticated app.
-- Deployment builds one Docker image: Vite `dist` is copied into ASP.NET Core `wwwroot`, then the API serves the SPA and API from one process. CI deploys same-repo PRs to shared Cloud Run staging and `main` to production.
+- Deployment builds one Docker image: Vite `dist` is copied into ASP.NET Core `wwwroot`, then the API serves the SPA and API from one process. CI deploys same-repo PRs and `main` to shared Cloud Run staging. Protected version tags promote the exact staging-tested `main` image to production; see `docs/engineering/deployment-pipeline.md`.
 
 ## Commands
 
@@ -61,6 +61,10 @@ dotnet tool run docfx docs/docfx.json --serve  # local handbook
 - Use `buildApiUrl`, `fetchWithSession`, `parseProblemDetails`, and session-expiry helpers from `src/api.ts`; avoid raw `fetch` for authenticated API calls.
 - Update `src/types.ts` whenever backend JSON shapes change.
 - When adding a frontend-consumed API prefix, update both `frontend/glovelly-web/vite.config.ts` proxy and `frontend/glovelly-web/public/sw.js` API bypass list, or local Vite/service-worker responses can hide backend data.
+
+## Releases
+
+- Draft or update a user-facing bullet in `CHANGELOG.md` under `Unreleased` in the PR that changes the behaviour. Include significant operator changes, where relevant. The release owner reviews the notes and chooses the version when cutting the release.
 
 ## Tests And Fixtures
 

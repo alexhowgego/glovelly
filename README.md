@@ -296,7 +296,8 @@ The workflow:
 - Injects Google Secret Manager secrets into Cloud Run, including `Authentication__Google__ClientId`, `Authentication__Google__ClientSecret`, and `ConnectionStrings__Glovelly`
 - Injects the Resend API key into Cloud Run as `Email__Resend__ApiKey`
 - Passes Vertex AI interpretation project/location/model variables and optional set-list chart-ranking variables; the runtime service account needs Vertex AI access for either feature
-- Deploys `main` to the `glovelly` Cloud Run service
+- Builds and validates `main` in staging. An owner-pushed version tag promotes the exact staging-tested image to production and publishes a GitHub Release after smoke tests pass.
+- Configures `App__ReleaseVersion` only on tagged production deployments, enabling the signed-in version and **What's new** view. See the [deployment runbook](docs/engineering/deployment-pipeline.md#tagged-production-releases) for the release owner, activation switch, and release-state bucket settings.
 - Deploys each internal pull request to the shared `glovelly-staging` Cloud Run service and comments the preview URL on the PR
 - Deploys the Calendar sync, Business lifecycle, and intake preparation Cloud Run Jobs. Production deploys direct schedules; staging deploys one Scheduler trigger for the dispatcher, which launches jobs during shared [worker test sessions](docs/engineering/staging-worker-sessions.md). Provision staging IAM and storage before the first deployment. The intake job uses the same `ReceiptAnalysis` settings as the web service, and the scheduled job recovers persisted work after the interactive service scales down.
 

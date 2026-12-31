@@ -42,6 +42,9 @@ WORKDIR /app
 
 ARG BUILD_COMMIT_ID=unknown
 ARG BUILD_TIMESTAMP=unknown
+ARG BUILD_RELEASE_INFO=bnVsbA==
+
+RUN printf '%s' "$BUILD_RELEASE_INFO" | base64 -d > /app/release-info.json
 
 ENV ASPNETCORE_FORWARDEDHEADERS_ENABLED=true
 ENV App__BuildCommitId=${BUILD_COMMIT_ID}

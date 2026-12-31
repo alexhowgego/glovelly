@@ -46,6 +46,8 @@ export async function loadAppMetadata(): Promise<AppMetadata> {
     const metadata = (await response.json()) as Partial<AppMetadata>
     return {
       title: metadata.title?.trim() || 'Glovelly',
+      revision: metadata.revision?.trim() || null,
+      releaseVersion: metadata.releaseVersion?.trim() || null,
       deploymentName: metadata.deploymentName?.trim() || null,
       commitId: metadata.commitId?.trim() || null,
       buildTimestamp: metadata.buildTimestamp?.trim() || null,

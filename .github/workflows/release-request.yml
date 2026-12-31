@@ -1,0 +1,21 @@
+name: Request Glovelly release
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  request:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Confirm release owner tag push
+        env:
+          REQUEST_REF: ${{ github.ref }}
+          ACTOR_ID: ${{ github.actor_id }}
+          OWNER_ID: ${{ vars.RELEASE_OWNER_ID }}
+        run: |
+          [[ "$REQUEST_REF" == refs/tags/v* && "$REQUEST_REF" != refs/tags/v1.0.0 ]]
+          [[ -n "$OWNER_ID" && "$ACTOR_ID" == "$OWNER_ID" ]]
