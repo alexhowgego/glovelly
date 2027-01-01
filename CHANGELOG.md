@@ -5,6 +5,8 @@ Notable changes to the Glovelly app and API. Stable release tags use
 
 ## [Unreleased]
 
+## [1.0.1] - 2027-01-01
+
 ### Changed
 
 - See the running version and its release notes under **What’s new** in the signed-in footer.
