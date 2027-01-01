@@ -60,5 +60,5 @@ Do not continue changing the same records after a serious failure unless the eng
 
 **Manual UAT**
 
-- In tagged production, verify the signed-in footer shows the deployed version and **What’s new**. Open and close it with the keyboard, check the notes against that version’s GitHub Release, and verify they fit on mobile.
-- In staging or an unversioned build, verify the footer still shows build identity without **What’s new**. A signed-out request to `/app/release-notes` must not receive the notes.
+- In staging or local Vite development, verify **What’s new** is inline with the build label at desktop and mobile widths. Open it with the keyboard, check that the preview dialog does not shift the footer, and press Escape to return focus to the button.
+- In tagged production, check the deployed version and compare the dialog notes with that version’s GitHub Release. An unversioned production build hides **What’s new**. A signed-out request to `/app/release-notes` must not receive the notes.

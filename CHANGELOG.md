@@ -5,6 +5,8 @@ Notable changes to the Glovelly app and API. Stable release tags use
 
 ## [Unreleased]
 
+- Open **What’s new** next to the version without shifting the footer. Preview the same dialog in staging and local development.
+
 ## [1.0.1] - 2027-01-01
 
 ### Changed

@@ -1,25 +1,55 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ProductReleaseNotes } from './ProductReleaseNotes'
+
+const dialogPrototype = HTMLDialogElement.prototype
+const originalShowModal = Object.getOwnPropertyDescriptor(dialogPrototype, 'showModal')
+const originalClose = Object.getOwnPropertyDescriptor(dialogPrototype, 'close')
+
+beforeEach(() => {
+  Object.defineProperty(dialogPrototype, 'showModal', {
+    configurable: true, value(this: HTMLDialogElement) { this.open = true },
+  })
+  Object.defineProperty(dialogPrototype, 'close', {
+    configurable: true, value(this: HTMLDialogElement) { this.open = false },
+  })
+})
 
 afterEach(() => {
   cleanup()
+  Reflect.deleteProperty(dialogPrototype, 'showModal')
+  Reflect.deleteProperty(dialogPrototype, 'close')
+  if (originalShowModal) Object.defineProperty(dialogPrototype, 'showModal', originalShowModal)
+  if (originalClose) Object.defineProperty(dialogPrototype, 'close', originalClose)
   vi.unstubAllGlobals()
 })
 
 function openNotes(version: string, response: Response) {
   const fetch = vi.fn().mockResolvedValue(response)
   vi.stubGlobal('fetch', fetch)
-  const { container } = render(<ProductReleaseNotes version={version} />)
-  const details = container.querySelector('details')!
+  render(<ProductReleaseNotes version={version} />)
   expect(fetch).not.toHaveBeenCalled()
-  details.open = true
-  fireEvent(details, new Event('toggle'))
+  fireEvent.click(screen.getByRole('button', { name: 'What’s new' }))
   return fetch
 }
 
 describe('product release notes', () => {
+  it('opens a local preview without fetching and returns focus when dismissed', () => {
+    const fetch = vi.fn()
+    vi.stubGlobal('fetch', fetch)
+    render(<ProductReleaseNotes version={null} />)
+    const trigger = screen.getByRole('button', { name: 'What’s new' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent.click(trigger)
+    const dialog = screen.getByRole('dialog', { name: 'What’s new' })
+    expect(screen.getByRole('heading', { name: 'Release notes preview' })).toBeDefined()
+    expect(fetch).not.toHaveBeenCalled()
+    fireEvent(dialog, new Event('cancel', { cancelable: true }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+  })
+
   it('loads matching notes with the session and renders HTML as text', async () => {
     const fetch = openNotes('v1.0.1', Response.json({
       version: 'v1.0.1',

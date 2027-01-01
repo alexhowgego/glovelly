@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { buildApiUrl, fetchWithSession } from '../api'
 
 type ReleaseNotes = { version: string; notes: string }
@@ -16,12 +16,15 @@ function ReleaseNotesBody({ notes }: { notes: string }) {
   })
 }
 
-export function ProductReleaseNotes({ version }: { version: string }) {
+export function ProductReleaseNotes({ version }: { version: string | null }) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const titleId = useId()
   const [open, setOpen] = useState(false)
   const [result, setResult] = useState<ReleaseNotes | 'unavailable' | null>(null)
 
   useEffect(() => {
-    if (!open || result !== null) return
+    if (!version || !open || result !== null) return
     const controller = new AbortController()
 
     async function load() {
@@ -42,15 +45,35 @@ export function ProductReleaseNotes({ version }: { version: string }) {
     return () => controller.abort()
   }, [open, result, version])
 
+  function closeNotes() {
+    dialogRef.current?.close()
+    setOpen(false)
+    if (result === 'unavailable') setResult(null)
+    triggerRef.current?.focus({ preventScroll: true })
+  }
+
   return (
-    <details className="product-release-notes" onToggle={(event) => {
-      setOpen(event.currentTarget.open)
-      if (!event.currentTarget.open && result === 'unavailable') setResult(null)
-    }}>
-      <summary>What’s new</summary>
-      {result === null && <p role="status">Loading release notes…</p>}
-      {result === 'unavailable' && <p role="status">Release notes are temporarily unavailable.</p>}
-      {result && result !== 'unavailable' && <ReleaseNotesBody notes={result.notes} />}
-    </details>
+    <>
+      <button ref={triggerRef} type="button" className="release-notes-trigger" aria-haspopup="dialog" onClick={() => {
+        dialogRef.current?.showModal()
+        setOpen(true)
+      }}>What’s new</button>
+      <dialog ref={dialogRef} className="panel product-release-notes" aria-labelledby={titleId}
+        onCancel={event => { event.preventDefault(); closeNotes() }}>
+        <h2 id={titleId}>What’s new</h2>
+        {version ? <>
+          <p>Glovelly {version}</p>
+          {result === null && <p role="status">Loading release notes…</p>}
+          {result === 'unavailable' && <p role="status">Release notes are temporarily unavailable.</p>}
+          {result && result !== 'unavailable' && <ReleaseNotesBody notes={result.notes} />}
+        </> : <>
+          <h3>Release notes preview</h3>
+          <p>Published notes for the running version appear here in production.</p>
+        </>}
+        <div className="actions">
+          <button type="button" className="ghost-button" autoFocus onClick={closeNotes}>Close</button>
+        </div>
+      </dialog>
+    </>
   )
 }
