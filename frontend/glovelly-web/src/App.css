@@ -242,6 +242,21 @@
   flex-wrap: wrap;
 }
 
+.product-release-notes {
+  flex: 1 0 100%;
+  overflow-wrap: anywhere;
+  font-size: 0.9rem;
+}
+
+.product-release-notes summary {
+  width: fit-content;
+  cursor: pointer;
+}
+
+.product-release-notes li + li {
+  margin-top: 0.35rem;
+}
+
 .build-meta {
   margin: 0;
   justify-self: end;

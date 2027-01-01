@@ -110,6 +110,7 @@ public sealed class DocumentationCaptureTests : UatTestBase
 
         await review.Locator(".panel-heading").GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Cancel" }).ClickAsync();
         await Page.GetByTestId("profile-menu-button").ClickAsync();
+        await Assertions.Expect(Page.GetByRole(AriaRole.Menuitem, new() { Name = "Staging tools", Exact = true })).ToHaveCountAsync(0);
         await Page.GetByRole(AriaRole.Menuitem, new PageGetByRoleOptions { Name = "Seller profile" }).ClickAsync();
         var sellerProfile = Page.GetByRole(AriaRole.Dialog, new PageGetByRoleOptions { Name = "Seller profile" });
         await sellerProfile.WaitForAsync(new LocatorWaitForOptions { State = WaitForSelectorState.Visible });

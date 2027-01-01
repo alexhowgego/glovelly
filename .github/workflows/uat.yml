@@ -3,6 +3,11 @@ name: Glovelly UAT
 on:
   workflow_call:
     inputs:
+      expected_revision:
+        description: Cloud Run revision that must serve the configured UAT URL
+        required: false
+        type: string
+        default: ""
       environment_name:
         description: GitHub environment containing deployment variables
         required: true
@@ -22,6 +27,10 @@ on:
         required: false
         type: boolean
         default: true
+      require_worker_session:
+        description: Open a staging worker window for a suite that depends on scheduled jobs
+        type: boolean
+        default: false
       artifact_name:
         description: Diagnostics artifact name
         required: false
@@ -29,33 +38,10 @@ on:
         default: glovelly-uat-diagnostics
   workflow_dispatch:
     inputs:
-      environment_name:
-        description: GitHub environment containing deployment variables
-        required: true
-        default: staging
-        type: choice
-        options:
-          - staging
-          - production
       test_filter:
-        description: Optional xUnit trait filter, for example Suite=Smoke
+        description: Optional xUnit trait filter for the staging worker-session rehearsal
         required: false
         default: ""
-        type: string
-      require_uat_secret:
-        description: Load staging-only UAT authentication secret
-        required: true
-        default: true
-        type: boolean
-      require_invoice_recipient:
-        description: Require configured invoice recipient email
-        required: true
-        default: true
-        type: boolean
-      artifact_name:
-        description: Diagnostics artifact name
-        required: true
-        default: glovelly-uat-diagnostics
         type: string
 
 permissions:
@@ -70,7 +56,8 @@ env:
 
 concurrency:
   group: glovelly-uat-${{ inputs.environment_name || 'staging' }}
-  cancel-in-progress: true
+  queue: max
+  cancel-in-progress: false
 
 jobs:
   playwright:
@@ -79,28 +66,35 @@ jobs:
     environment: ${{ inputs.environment_name || 'staging' }}
 
     env:
+      # Only reusable callers specify an environment; direct runs rehearse staging workers.
+      UAT_ENVIRONMENT: ${{ inputs.environment_name || 'staging' }}
+      UAT_ARTIFACT_NAME: ${{ inputs.artifact_name || 'glovelly-staging-worker-uat-diagnostics' }}
+      REQUIRE_UAT_SECRET: ${{ !inputs.environment_name || inputs.require_uat_secret }}
+      REQUIRE_INVOICE_RECIPIENT: ${{ !inputs.environment_name || inputs.require_invoice_recipient }}
+      REQUIRE_WORKER_SESSION: ${{ !inputs.environment_name || inputs.require_worker_session }}
       GLOVELLY_UAT_BASE_URL: ${{ vars.DEPLOYMENT_URL }}
       GLOVELLY_UAT_ARTIFACT_DIR: ${{ github.workspace }}/TestResults/uat
       GLOVELLY_UAT_INVOICE_RECIPIENT_EMAIL: ${{ vars.GLOVELLY_UAT_INVOICE_RECIPIENT_EMAIL }}
       GLOVELLY_UAT_TEST_FILTER: ${{ inputs.test_filter }}
+      GLOVELLY_UAT_EXPECTED_REVISION: ${{ inputs.expected_revision }}
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
 
       - name: Authenticate to Google Cloud
-        if: inputs.require_uat_secret != false
+        if: env.REQUIRE_UAT_SECRET == 'true'
         uses: google-github-actions/auth@v3
         with:
           workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
 
       - name: Set up gcloud
-        if: inputs.require_uat_secret != false
+        if: env.REQUIRE_UAT_SECRET == 'true'
         uses: google-github-actions/setup-gcloud@v3
 
       - name: Load UAT secret from Secret Manager
-        if: inputs.require_uat_secret != false
+        if: env.REQUIRE_UAT_SECRET == 'true'
         run: |
           secret_value="$(gcloud secrets versions access latest --secret="$GLOVELLY_UAT_SECRET_ID" --project="$GCP_PROJECT_ID")"
           if [ -z "$secret_value" ]; then
@@ -130,18 +124,44 @@ jobs:
 
       - name: Verify UAT configuration
         run: |
+          if [ "$REQUIRE_WORKER_SESSION" = "true" ] && [ "$UAT_ENVIRONMENT" != "staging" ]; then
+            echo "A worker test session is supported only in staging."
+            exit 1
+          fi
           if [ -z "$GLOVELLY_UAT_BASE_URL" ]; then
             echo "GLOVELLY_UAT_BASE_URL is not configured. Add DEPLOYMENT_URL as an environment variable."
             exit 1
           fi
-          if [ "${{ inputs.require_uat_secret }}" = "true" ] && [ -z "$GLOVELLY_UAT_SECRET" ]; then
+          if [ "$REQUIRE_UAT_SECRET" = "true" ] && [ -z "$GLOVELLY_UAT_SECRET" ]; then
             echo "GLOVELLY_UAT_SECRET is not configured. Create the Secret Manager secret configured by GCP_UAT_SECRET_ID."
             exit 1
           fi
-          if [ "${{ inputs.require_invoice_recipient }}" = "true" ] && [ -z "$GLOVELLY_UAT_INVOICE_RECIPIENT_EMAIL" ]; then
+          if [ "$REQUIRE_INVOICE_RECIPIENT" = "true" ] && [ -z "$GLOVELLY_UAT_INVOICE_RECIPIENT_EMAIL" ]; then
             echo "GLOVELLY_UAT_INVOICE_RECIPIENT_EMAIL is not configured. Add it as a controlled staging environment variable."
             exit 1
           fi
+
+      - name: Authenticate staging worker session request
+        if: env.REQUIRE_WORKER_SESSION == 'true' && env.UAT_ENVIRONMENT == 'staging'
+        id: staging_worker_auth
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: glovelly-staging-test-ci@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+          token_format: id_token
+          id_token_audience: ${{ vars.DEPLOYMENT_URL }}/app/staging-test-session/ci
+          create_credentials_file: false
+          export_environment_variables: false
+
+      - name: Open staging worker session
+        if: env.REQUIRE_WORKER_SESSION == 'true' && env.UAT_ENVIRONMENT == 'staging'
+        env:
+          STAGING_TEST_CI_TOKEN: ${{ steps.staging_worker_auth.outputs.id_token }}
+        run: bash .github/scripts/start-staging-worker-session.sh "$GLOVELLY_UAT_BASE_URL" 30
+
+      - name: Check the revision at the UAT URL
+        if: inputs.expected_revision != ''
+        run: bash .github/scripts/verify-uat-revision.sh
 
       - name: Run Playwright UAT suite
         run: |
@@ -156,6 +176,10 @@ jobs:
             test_args+=(-trait "$GLOVELLY_UAT_TEST_FILTER")
           fi
           dotnet tests/Glovelly.Uat.Tests/bin/Release/net10.0/Glovelly.Uat.Tests.dll "${test_args[@]}"
+
+      - name: Recheck the revision at the UAT URL
+        if: inputs.expected_revision != ''
+        run: bash .github/scripts/verify-uat-revision.sh
 
       - name: Publish UAT test results
         if: always()
@@ -174,7 +198,7 @@ jobs:
             echo ""
             echo "GitHub-native test results are published in the \`Playwright UAT Results\` check when a TRX file is available."
             echo ""
-            echo "Full diagnostics are uploaded in the \`${{ inputs.artifact_name }}\` artifact:"
+            echo "Full diagnostics are uploaded in the \`$UAT_ARTIFACT_NAME\` artifact:"
             echo ""
             echo "- HTML report: \`TestResults/uat/test-results/uat-test-report.html\`"
             echo "- Screenshots: \`TestResults/uat/screenshots\`"
@@ -187,7 +211,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: ${{ inputs.artifact_name }}
+          name: ${{ env.UAT_ARTIFACT_NAME }}
           path: |
             TestResults/uat
           if-no-files-found: warn

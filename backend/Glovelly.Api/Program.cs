@@ -2,6 +2,13 @@ using Glovelly.Api.Configuration;
 using Glovelly.Api.Endpoints;
 using Glovelly.Api.Hubs;
 using Glovelly.Api.Services;
+using Glovelly.Api.Staging;
+
+if (args is ["staging-worker-dispatcher", ..])
+{
+    await StagingDispatcherHost.RunAsync(args[1..]);
+    return;
+}
 
 var developmentBootstrap = args.Length >= 3 &&
     args[0] == "grant-super-admin" &&
@@ -16,6 +23,7 @@ if (args.Length > 0 && args[0] == "grant-super-admin" && !developmentBootstrap)
 
 var builder = WebApplication.CreateBuilder(developmentBootstrap ? args[3..] : args);
 var startupSettings = StartupSettings.From(builder.Configuration, builder.Environment);
+var stagingSessions = StagingTestSessionOptions.From(builder.Environment, builder.Configuration);
 
 if (developmentBootstrap)
 {
@@ -24,6 +32,10 @@ if (developmentBootstrap)
 
 builder.Services.AddGlovellyInfrastructure(builder.Configuration, startupSettings);
 builder.Services.AddGlovellyAuthentication(startupSettings);
+if (stagingSessions is not null)
+{
+    builder.Services.AddStagingTestSessions(stagingSessions);
+}
 
 var app = builder.Build();
 
@@ -43,7 +55,16 @@ if (developmentBootstrap)
 }
 
 app.UseGlovellyHttpPipeline(startupSettings);
-app.MapAppMetadataEndpoints(startupSettings);
+app.MapAppMetadataEndpoints(startupSettings, stagingSessions is not null);
+if (stagingSessions is not null)
+{
+    app.MapStagingTestSessions(startupSettings, stagingSessions);
+}
+else
+{
+    app.MapMethods(StagingTestSessionEndpoints.Path, ["GET", "POST"], () => Results.NotFound());
+    app.MapPost(StagingTestSessionEndpoints.CiPath, () => Results.NotFound());
+}
 app.MapAuthEndpoints(startupSettings);
 app.MapTestAuthEndpoints(startupSettings);
 app.MapAccessEndpoints(startupSettings);

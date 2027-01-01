@@ -16,6 +16,8 @@
   items:
     - name: UAT and regression testing
       href: uat/index.md
+    - name: Testing on staging
+      href: uat/staging-worker-sessions.md
     - name: Pre-merge regression checklist
       href: uat/pre-merge-regression.md
     - name: Invoice journeys
@@ -40,6 +42,8 @@
       href: engineering/authentication.md
     - name: Deployment pipeline
       href: engineering/deployment-pipeline.md
+    - name: Staging worker sessions
+      href: engineering/staging-worker-sessions.md
     - name: Public surface routing
       href: engineering/public-surface-routing.md
     - name: Database

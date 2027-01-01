@@ -34,10 +34,11 @@ The release order is:
 2. Execute pending migrations against staging.
 3. Deploy the staging service revision.
 4. Run staging UAT.
-5. Pass the production environment approval/gate.
+5. Accept a protected version tag for the exact staging-tested commit.
 6. Execute the exact same migration artifact against production.
 7. Deploy the production service revision.
 8. Run production smoke tests.
+9. Publish the matching changelog notes as a GitHub Release.
 
 If migration execution fails, the corresponding service revision is not deployed. The workflow prints recent Cloud Run Job logs to make the failure actionable.
 
@@ -73,11 +74,11 @@ The deployed container can run the same command via the published worker DLL:
 dotnet worker/Glovelly.Worker.dll business-lifecycle advance
 ```
 
-The CI deployment creates or updates Cloud Run Jobs for these commands and Cloud Scheduler HTTP triggers that invoke the jobs. Each job uses the same image, runtime service account, environment variables, and Secret Manager bindings as the Cloud Run service.
+The CI deployment creates or updates Cloud Run Jobs for these commands. The production deploy manages three direct Cloud Scheduler triggers; the staging deploy manages the private [staging worker dispatcher](staging-worker-sessions.md) and its single Scheduler trigger. The jobs use the release image and worker runtime settings; the staging dispatcher has a separate identity and no business database or Secret Manager bindings.
 
-The default job name is `<cloud-run-service>-calendar-sync`; the default scheduler name is `<job-name>-schedule`; the default schedule is every five minutes. These can be overridden per GitHub Environment with `GCP_CALENDAR_SYNC_JOB_NAME`, `GCP_CALENDAR_SYNC_SCHEDULER_NAME`, `CALENDAR_SYNC_SCHEDULE`, and `GCP_SCHEDULER_LOCATION` variables.
+The default Calendar sync job name is `<cloud-run-service>-calendar-sync` and can be overridden with `GCP_CALENDAR_SYNC_JOB_NAME`. The production trigger defaults to `<job-name>-schedule` every five minutes, with overrides via `GCP_CALENDAR_SYNC_SCHEDULER_NAME` and `CALENDAR_SYNC_SCHEDULE`. Use `GCP_SCHEDULER_LOCATION` to override the Scheduler region for either environment.
 
-The default Business lifecycle job name is `<cloud-run-service>-business-lifecycle`; the default scheduler name is `<job-name>-schedule`; the default schedule is every fifteen minutes. These can be overridden per GitHub Environment with `GCP_BUSINESS_LIFECYCLE_JOB_NAME`, `GCP_BUSINESS_LIFECYCLE_SCHEDULER_NAME`, `BUSINESS_LIFECYCLE_SCHEDULE`, and `GCP_SCHEDULER_LOCATION` variables.
+The default Business lifecycle job name is `<cloud-run-service>-business-lifecycle` and can be overridden with `GCP_BUSINESS_LIFECYCLE_JOB_NAME`. The production trigger defaults to `<job-name>-schedule` every fifteen minutes, with overrides via `GCP_BUSINESS_LIFECYCLE_SCHEDULER_NAME` and `BUSINESS_LIFECYCLE_SCHEDULE`. Staging cadences are defined by the dispatcher.
 
 ## GitHub Actions
 
@@ -101,9 +102,32 @@ It currently:
 
 Workload Identity Federation is preferred because it avoids storing long-lived Google service account JSON keys in GitHub.
 
+### Retain deployed container images
+
+Cloud Run Jobs still need their image in Artifact Registry when they start a new execution. Each environment has two movable keep tags: `deployed-staging` and `deployed-staging-candidate`, or `deployed-production` and `deployed-production-candidate`.
+
+The workflow runs one rollout at a time per environment. It points the candidate tag at the new digest before migrations, then deploys the service and jobs by digest. After those steps succeed, it moves the deployed tag to the candidate digest. Both tags then protect the same image; the old digest becomes eligible for normal cleanup if no other keep tag points to it. The deployment service account uses its existing Artifact Registry Writer access to move tags.
+
+To set up retention on the existing `glovelly` repository (`glovelly-dev`, `europe-west1`):
+
+1. In Google Cloud Console, open **Artifact Registry → Repositories → glovelly → Edit Repository**. Under **Cleanup policies**, choose **Dry run** and add a **Conditional keep** policy named `KeepDeployedImages`. Set **Tag state** to **Tagged** and **Tag prefixes** to `deployed-`. Leave the age fields blank and save without changing the existing policies.
+2. Before the first rollout with these tags, set each environment's `deployed-<environment>` tag to the digest used by its service and jobs. If a job uses a tag, resolve it to a digest first. If an environment is already split across releases, finish or roll back that rollout first; protect any still-referenced digest with a temporary `deployed-` tag if needed. If an image is missing, deploy a replacement. To backfill the deployed tag:
+
+   ```bash
+   image=europe-west1-docker.pkg.dev/glovelly-dev/glovelly/glovelly
+   environment=production # or staging
+   digest=sha256:REPLACE_WITH_IMAGE_DIGEST
+   gcloud artifacts docker tags add "${image}@${digest}" \
+     "${image}:deployed-${environment}"
+   ```
+
+3. After the next cleanup evaluation (allow about a day), review the dry-run deletion candidates in Artifact Registry Data Access audit logs and confirm the protected digests are absent. This requires Artifact Registry Data Write logging. Then switch the repository back to **Delete artifacts**.
+
+If rollout fails before promotion, both digests stay protected. Rerun the failed deployment job to retry the same digest. A different digest is blocked while the candidate and deployed tags disagree. If recovering manually, finish deploying the candidate or restore the previous release. Verify the serving revisions and all job definitions reference the recovered digest before reconciling the tags: on completion, move `deployed-<environment>` to the candidate; on rollback, move `deployed-<environment>-candidate` back to the restored digest. Don't move either tag while CI is deploying to that environment. The keep policy does not discover Cloud Run references or guarantee retention of previous releases after promotion.
+
 ## Environments
 
-GitHub Environments are used for environment-specific deployment metadata and visibility. Pull requests use `staging`; main-branch deployments use `production`.
+GitHub Environments are used for environment-specific deployment metadata and visibility. Internal pull requests and `main` CI use `staging`; the trusted tag release controller on `main` uses `production`.
 
 Important distinction:
 
@@ -112,6 +136,27 @@ Important distinction:
 - Google Secret Manager and Cloud Run configuration are the source for runtime secrets and production application configuration where possible.
 
 Avoid duplicating secret ownership unnecessarily. Runtime secrets should generally live with the runtime platform.
+
+## Tagged Production Releases
+
+The annotated `v1.0.0` at `c6ee3c4393edb1472a87945f5601726266c85493` records the adopted production baseline. It has no publication or deployment action. The first prospective release is `v1.0.1`.
+
+### One-time setup
+
+- Configure `RELEASE_OWNER_ID` as the release owner's numeric GitHub account ID. Restrict creation of `v*` tags to the release owner (the sole repository admin), and enforce separate update/deletion rules with no routine bypass. Review creation bypass if repository administration changes.
+- Allow only the `main` branch in the `production` environment. The tag push is approval; no environment reviewer is required.
+- Set production environment variable `RELEASE_STATE_BUCKET` to the private bucket for `glovelly-production-release.json`. The existing deployer requires object read, create and replace permissions in that bucket. The state is updated with generation preconditions; do not edit or remove it to unblock an ordinary retry. The deployer is still shared across workflows; Google Cloud isolation is tracked in [#316](https://github.com/alexhowgego/glovelly/issues/316).
+- Leave repository variable `TAG_RELEASES_ENABLED` unset until rehearsal. The controller will verify the tag and inspect staging evidence without entering the production environment. Confirm the tag-only request, exact source, staging candidate and expected production skip before setting it to `true`. Rerun the verified controller or rerun the original request as the release owner to activate promotion.
+
+### Prepare, promote, and retry
+
+1. Review `Unreleased` in `CHANGELOG.md`, choose the version, move the notes into a dated top version section, and merge. A changelog-only merge also runs staging. For the initial cutover, let any production runs of the old workflow finish before merging.
+2. Wait for the `main` workflow for the exact merge commit to succeed. Its immutable candidate artifact identifies the source, serving staging revision, and digest. UAT checks Cloud Run's `K_REVISION` via `/app/metadata` at the configured test URL before and after browser tests. An internal PR or manual staging run is not eligible.
+3. Push the annotated matching tag at that tested commit. The controller verifies owner intent and evidence once and hands the verified request to the production job. Production checks that the tag has not moved before recording the accepted release, then deploys the same digest through migrations, the API, jobs, and schedules. It confirms the serving revision around production smoke and publishes the tagged notes. Production sets `App__ReleaseVersion` to the tag and validates it against the notes bundled in the image. Staging leaves the setting empty.
+4. If production fails, inspect the failed step and live revision, then retry the same release. Re-run **all jobs** of the release controller to reacquire its production lock and revalidate. The accepted digest is reused, and a deployment already recorded as complete skips migrations and deployment on retry. GitHub publication can be reconciled if it succeeded before the workflow recorded completion.
+5. Candidate evidence expires after 14 days. Re-run **all jobs** on the original `main` push before tagging if its evidence expires, and verify the new attempt's UAT and evidence. Do not deploy a freshly rebuilt digest without successful staging UAT. The `deployed-release-candidate-<run>-<attempt>` keep tags retain tested images independently of the moving staging tags. Periodically remove those candidate-specific tags after the evidence expires, keeping any needed by an incomplete rollout; do not remove either environment's deployed or rollout candidate tag.
+
+If production needs immediate recovery, check migration compatibility before restoring a previous digest. Reconcile the service, jobs and keep tags using the retention procedure above. A failed accepted release blocks subsequent releases until it is finished or an operator has reconciled the state; an absent GitHub Release alone does not establish that production was untouched.
 
 ## Runtime Configuration
 

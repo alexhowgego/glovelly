@@ -5,7 +5,9 @@ on:
     branches:
       - main
     paths:
+      - "CHANGELOG.md"
       - ".github/workflows/main.yml"
+      - ".github/workflows/release-request.yml"
       - ".github/workflows/uat.yml"
       - ".github/scripts/**"
       - ".config/dotnet-tools.json"
@@ -24,7 +26,9 @@ on:
       - synchronize
       - reopened
     paths:
+      - "CHANGELOG.md"
       - ".github/workflows/main.yml"
+      - ".github/workflows/release-request.yml"
       - ".github/workflows/uat.yml"
       - ".github/scripts/**"
       - ".config/dotnet-tools.json"
@@ -38,15 +42,9 @@ on:
       - "glovelly.sln"
       - "verify.sh"
   workflow_dispatch:
-    inputs:
-      target_environment:
-        description: Deployment target
-        required: true
-        default: staging
-        type: choice
-        options:
-          - staging
-          - production
+  workflow_run:
+    workflows: [Request Glovelly release]
+    types: [completed]
 
 permissions:
   contents: read
@@ -54,8 +52,10 @@ permissions:
   pull-requests: write
 
 concurrency:
-  group: glovelly-${{ github.ref }}
-  cancel-in-progress: true
+  # Hold shared staging across deployment, UAT and documentation capture.
+  group: ${{ github.event_name == 'workflow_run' && 'glovelly-production-release' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && format('glovelly-{0}', github.ref) || 'glovelly-staging-pipeline') }}
+  queue: max
+  cancel-in-progress: false
 
 env:
   GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
@@ -72,6 +72,7 @@ env:
 jobs:
   build:
     name: Build and test image
+    if: github.event_name != 'workflow_run'
     runs-on: ubuntu-latest
     environment: staging
 
@@ -96,6 +97,15 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
+
+      - name: Prepare release information
+        id: release_info
+        run: |
+          info=$(python3 .github/scripts/release-changelog.py CHANGELOG.md)
+          echo "encoded=$(printf '%s' "$info" | base64 -w0)" >> "$GITHUB_OUTPUT"
+
+      - name: Test release validation and retry
+        run: python3 .github/scripts/tests/test_product_release.py
 
       - name: Set up .NET
         uses: actions/setup-dotnet@v5
@@ -173,10 +183,6 @@ jobs:
             type=sha,prefix=sha-,format=long
             type=raw,value=latest,enable={{is_default_branch}}
 
-      - name: Capture deployable image URI
-        id: image
-        run: echo "uri=${IMAGE_URI}:sha-${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
-
       - name: Build and optionally push container image
         id: build
         uses: docker/build-push-action@v7
@@ -189,19 +195,30 @@ jobs:
           build-args: |
             BUILD_COMMIT_ID=${{ github.sha }}
             BUILD_TIMESTAMP=${{ steps.build_time.outputs.timestamp }}
+            BUILD_RELEASE_INFO=${{ steps.release_info.outputs.encoded }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  migrate_staging:
-    name: Migrate staging database
+      - name: Capture deployable image URI
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        id: image
+        env:
+          IMAGE_DIGEST: ${{ steps.build.outputs.digest }}
+        run: echo "uri=${IMAGE_URI}@${IMAGE_DIGEST:?Missing pushed image digest}" >> "$GITHUB_OUTPUT"
+
+  deploy_staging:
+    name: Deploy staging
     needs: build
     runs-on: ubuntu-latest
     environment: staging
     if: >-
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_dispatch' && inputs.target_environment == 'staging') ||
-      (github.event_name == 'workflow_dispatch' && inputs.target_environment == 'production' && github.ref == 'refs/heads/main')
+      github.event_name == 'workflow_dispatch'
+
+    outputs:
+      url: ${{ steps.deploy_staging.outputs.url }}
+      revision: ${{ steps.staging_revision.outputs.revision }}
 
     steps:
       - name: Check out repository
@@ -217,6 +234,11 @@ jobs:
 
       - name: Set up gcloud
         uses: google-github-actions/setup-gcloud@v3
+
+      - name: Protect staging candidate image
+        env:
+          DEPLOY_IMAGE: ${{ needs.build.outputs.image_uri }}
+        run: bash .github/scripts/update-deployment-image-tags.sh protect staging "$DEPLOY_IMAGE"
 
       - name: Run database migrations staging
         env:
@@ -226,32 +248,6 @@ jobs:
           DATABASE_MIGRATION_JOB_NAME: ${{ vars.GCP_DATABASE_MIGRATION_JOB_NAME }}
         run: bash .github/scripts/deploy-database-migration-job.sh
 
-  deploy_staging:
-    name: Deploy staging
-    needs:
-      - build
-      - migrate_staging
-    runs-on: ubuntu-latest
-    environment: staging
-
-    outputs:
-      url: ${{ steps.deploy_staging.outputs.url }}
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v6
-
-      - name: Authenticate to Google Cloud
-        id: auth
-        uses: google-github-actions/auth@v3
-        with:
-          token_format: access_token
-          workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
-
-      - name: Set up gcloud
-        uses: google-github-actions/setup-gcloud@v3
-
       - name: Deploy to Cloud Run staging
         id: deploy_staging
         uses: google-github-actions/deploy-cloudrun@v3
@@ -260,6 +256,11 @@ jobs:
           region: ${{ env.GCP_REGION }}
           image: ${{ needs.build.outputs.image_uri }}
           env_vars: |-
+            ASPNETCORE_ENVIRONMENT=Staging
+            App__ReleaseVersion=
+            StagingTestSessions__Enabled=true
+            StagingTestSessions__Bucket=${{ vars.STAGING_SESSION_BUCKET }}
+            StagingTestSessions__CiSubject=${{ vars.STAGING_TEST_CI_SUBJECT }}
             App__DeploymentName=${{ vars.DEPLOYMENT_NAME }}
             App__PublicBaseUrl=${{ vars.DEPLOYMENT_URL }}
             BlobStorage__BucketName=${{ vars.GCP_BUCKET_NAME }}
@@ -302,7 +303,7 @@ jobs:
           secrets_update_strategy: merge
           flags: >-
             --allow-unauthenticated
-            --service-account=glovelly-runner@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
+            --service-account=glovelly-staging-web@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com
             --timeout=3600s
             --max-instances=1
 
@@ -320,9 +321,6 @@ jobs:
           GCP_CHATGPT_REDIRECT_SECRET_ID: ${{ vars.GCP_CHATGPT_REDIRECT_SECRET_ID }}
           GCP_UAT_SECRET_ID: ${{ vars.GCP_UAT_SECRET_ID }}
           CALENDAR_SYNC_JOB_NAME: ${{ vars.GCP_CALENDAR_SYNC_JOB_NAME }}
-          CALENDAR_SYNC_SCHEDULER_NAME: ${{ vars.GCP_CALENDAR_SYNC_SCHEDULER_NAME }}
-          CALENDAR_SYNC_SCHEDULE: ${{ vars.CALENDAR_SYNC_SCHEDULE }}
-          GCP_SCHEDULER_LOCATION: ${{ vars.GCP_SCHEDULER_LOCATION }}
         run: bash .github/scripts/deploy-calendar-sync-job.sh
 
       - name: Deploy intake preparation job staging
@@ -335,7 +333,6 @@ jobs:
           GCP_CONNECTION_STRING_SECRET_ID: ${{ vars.GCP_CONNECTION_STRING_SECRET_ID }}
           GCP_CHATGPT_REDIRECT_SECRET_ID: ${{ vars.GCP_CHATGPT_REDIRECT_SECRET_ID }}
           GCP_UAT_SECRET_ID: ${{ vars.GCP_UAT_SECRET_ID }}
-          GCP_SCHEDULER_LOCATION: ${{ vars.GCP_SCHEDULER_LOCATION }}
           RECEIPT_ANALYSIS_ENABLED: ${{ vars.RECEIPT_ANALYSIS_ENABLED || 'false' }}
           RECEIPT_ANALYSIS_VERTEX_AI_PROJECT_ID: ${{ vars.RECEIPT_ANALYSIS_VERTEX_AI_PROJECT_ID || env.GCP_PROJECT_ID }}
           RECEIPT_ANALYSIS_VERTEX_AI_LOCATION: ${{ vars.RECEIPT_ANALYSIS_VERTEX_AI_LOCATION || 'eu' }}
@@ -353,10 +350,32 @@ jobs:
           GCP_CHATGPT_REDIRECT_SECRET_ID: ${{ vars.GCP_CHATGPT_REDIRECT_SECRET_ID }}
           GCP_UAT_SECRET_ID: ${{ vars.GCP_UAT_SECRET_ID }}
           BUSINESS_LIFECYCLE_JOB_NAME: ${{ vars.GCP_BUSINESS_LIFECYCLE_JOB_NAME }}
-          BUSINESS_LIFECYCLE_SCHEDULER_NAME: ${{ vars.GCP_BUSINESS_LIFECYCLE_SCHEDULER_NAME }}
-          BUSINESS_LIFECYCLE_SCHEDULE: ${{ vars.BUSINESS_LIFECYCLE_SCHEDULE }}
-          GCP_SCHEDULER_LOCATION: ${{ vars.GCP_SCHEDULER_LOCATION }}
         run: bash .github/scripts/deploy-business-lifecycle-job.sh
+
+      - name: Deploy staging worker dispatcher and schedule
+        env:
+          IMAGE_URI: ${{ needs.build.outputs.image_uri }}
+          GCP_CLOUD_RUN_SERVICE: ${{ vars.GCP_CLOUD_RUN_SERVICE }}
+          GCP_SCHEDULER_LOCATION: ${{ vars.GCP_SCHEDULER_LOCATION }}
+          CALENDAR_SYNC_JOB_NAME: ${{ vars.GCP_CALENDAR_SYNC_JOB_NAME }}
+          BUSINESS_LIFECYCLE_JOB_NAME: ${{ vars.GCP_BUSINESS_LIFECYCLE_JOB_NAME }}
+          STAGING_SESSION_BUCKET: ${{ vars.STAGING_SESSION_BUCKET }}
+          STAGING_DISPATCH_CLAIMS_BUCKET: ${{ vars.STAGING_DISPATCH_CLAIMS_BUCKET }}
+        run: bash .github/scripts/deploy-staging-worker-dispatcher.sh
+
+      - name: Promote staging image
+        env:
+          DEPLOY_IMAGE: ${{ needs.build.outputs.image_uri }}
+        run: bash .github/scripts/update-deployment-image-tags.sh promote staging "$DEPLOY_IMAGE"
+
+      - name: Identify the serving staging revision
+        id: staging_revision
+        env:
+          SERVICE: ${{ vars.GCP_CLOUD_RUN_SERVICE }}
+          IMAGE: ${{ needs.build.outputs.image_uri }}
+        run: |
+          revision=$(bash .github/scripts/verify-serving-revision.sh "$SERVICE" "$GCP_REGION" "$IMAGE")
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
 
       - name: Comment staging URL on PR
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
@@ -367,7 +386,9 @@ jobs:
           script: |
             const marker = "<!-- glovelly-staging-preview -->";
             const body = `${marker}
-            🚀 Staging preview is ready: ${process.env.STAGING_URL}`;
+            🚀 Staging preview is ready: ${process.env.STAGING_URL}
+
+            For Calendar sync, intake recovery, or scheduled status updates, see [Testing on staging](https://handbook.glovelly.net/uat/staging-worker-sessions.html).`;
             const { owner, repo } = context.repo;
             const issue_number = context.issue.number;
             const comments = await github.paginate(github.rest.issues.listComments, {
@@ -399,9 +420,43 @@ jobs:
     uses: ./.github/workflows/uat.yml
     with:
       environment_name: staging
+      expected_revision: ${{ needs.deploy_staging.outputs.revision }}
       require_uat_secret: true
       require_invoice_recipient: true
       artifact_name: glovelly-staging-uat-diagnostics
+
+  release_candidate:
+    name: Record staging-tested release candidate
+    needs: [build, deploy_staging, staging_uat]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v6
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Record evidence from revision-checked staging UAT
+        env:
+          IMAGE: ${{ needs.build.outputs.image_uri }}
+          REVISION: ${{ needs.deploy_staging.outputs.revision }}
+        run: |
+          test -n "$REVISION"
+          # The existing Artifact Registry keep policy covers the deployed- prefix.
+          gcloud artifacts docker tags add "$IMAGE" \
+            "${IMAGE%@*}:deployed-release-candidate-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          jq -n --arg commit "$GITHUB_SHA" --arg image "$IMAGE" --arg revision "$REVISION" \
+            --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" \
+            '{commit: $commit, image: $image, revision: $revision, run: $run, attempt: $attempt}' \
+            > "${RUNNER_TEMP}/release-candidate.json"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-candidate-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-candidate.json
+          if-no-files-found: error
+          retention-days: 14
 
   documentation_capture:
     name: Capture documentation screenshots
@@ -493,20 +548,55 @@ jobs:
             if (existing) await github.rest.issues.updateComment({ owner: context.repo.owner, repo: context.repo.repo, comment_id: existing.id, body })
             else await github.rest.issues.createComment({ owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number, body })
 
-  migrate_production:
-    name: Migrate production database
-    needs:
-      - build
-      - staging_uat
+  verify_release:
+    name: Verify release request
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      request: ${{ steps.verify.outputs.request }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify original tag push and staging evidence
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_OWNER_ID: ${{ vars.RELEASE_OWNER_ID }}
+          REQUEST_RUN: ${{ github.event.workflow_run.id }}
+        run: |
+          request="${RUNNER_TEMP}/release-request.json"
+          python3 .github/scripts/prepare-release.py "$request"
+          verified_request=$(jq -ce . "$request")
+          echo "request=$verified_request" >> "$GITHUB_OUTPUT"
+
+  deploy_production:
+    name: Deploy production
+    needs: verify_release
     runs-on: ubuntu-latest
     environment: production
-    if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_dispatch' && inputs.target_environment == 'production' && github.ref == 'refs/heads/main')
+    if: github.event_name == 'workflow_run' && vars.TAG_RELEASES_ENABLED == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      RELEASE_STATE_BUCKET: ${{ vars.RELEASE_STATE_BUCKET }}
+
+    outputs:
+      tag: ${{ steps.accept.outputs.tag }}
+      image: ${{ steps.accept.outputs.image }}
+      revision: ${{ steps.release_revision.outputs.revision }}
+      phase: ${{ steps.accept.outputs.phase }}
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Authenticate to Google Cloud
         id: auth
@@ -519,51 +609,43 @@ jobs:
       - name: Set up gcloud
         uses: google-github-actions/setup-gcloud@v3
 
-      - name: Run database migrations production
+      - name: Pin production release attempt
+        id: accept
         env:
-          IMAGE_URI: ${{ needs.build.outputs.image_uri }}
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_REQUEST: ${{ needs.verify_release.outputs.request }}
+        run: |
+          test -n "$VERIFIED_REQUEST"
+          request="${RUNNER_TEMP}/release-request.json"
+          printf '%s\n' "$VERIFIED_REQUEST" > "$request"
+          python3 .github/scripts/release-attempt.py accept "$request"
+
+      - name: Protect production candidate image
+        if: steps.accept.outputs.phase == 'accepted'
+        env:
+          DEPLOY_IMAGE: ${{ steps.accept.outputs.image }}
+        run: bash .github/scripts/update-deployment-image-tags.sh protect production "$DEPLOY_IMAGE"
+
+      - name: Run database migrations production
+        if: steps.accept.outputs.phase == 'accepted'
+        env:
+          IMAGE_URI: ${{ steps.accept.outputs.image }}
           GCP_CLOUD_RUN_SERVICE: ${{ vars.GCP_CLOUD_RUN_SERVICE }}
           GCP_CONNECTION_STRING_SECRET_ID: ${{ vars.GCP_CONNECTION_STRING_SECRET_ID }}
           DATABASE_MIGRATION_JOB_NAME: ${{ vars.GCP_DATABASE_MIGRATION_JOB_NAME }}
         run: bash .github/scripts/deploy-database-migration-job.sh
 
-  deploy_production:
-    name: Deploy production
-    needs:
-      - build
-      - migrate_production
-    runs-on: ubuntu-latest
-    environment: production
-    if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_dispatch' && inputs.target_environment == 'production' && github.ref == 'refs/heads/main')
-
-    outputs:
-      url: ${{ steps.deploy_production.outputs.url }}
-
-    steps:
-      - name: Check out repository
-        uses: actions/checkout@v6
-
-      - name: Authenticate to Google Cloud
-        id: auth
-        uses: google-github-actions/auth@v3
-        with:
-          token_format: access_token
-          workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
-
-      - name: Set up gcloud
-        uses: google-github-actions/setup-gcloud@v3
-
       - name: Deploy to Cloud Run production
+        if: steps.accept.outputs.phase == 'accepted'
         id: deploy_production
         uses: google-github-actions/deploy-cloudrun@v3
         with:
           service: ${{ vars.GCP_CLOUD_RUN_SERVICE }}
           region: ${{ env.GCP_REGION }}
-          image: ${{ needs.build.outputs.image_uri }}
+          image: ${{ steps.accept.outputs.image }}
           env_vars: |-
+            App__ReleaseVersion=${{ steps.accept.outputs.tag }}
+            StagingTestSessions__Enabled=false
             App__DeploymentName=${{ vars.DEPLOYMENT_NAME }}
             App__PublicBaseUrl=${{ vars.DEPLOYMENT_URL }}
             BlobStorage__BucketName=${{ vars.GCP_BUCKET_NAME }}
@@ -609,12 +691,10 @@ jobs:
             --timeout=3600s
             --max-instances=1
 
-      - name: Show production URL
-        run: echo "Deployed production to ${{ steps.deploy_production.outputs.url }}"
-
       - name: Deploy Calendar sync job production
+        if: steps.accept.outputs.phase == 'accepted'
         env:
-          IMAGE_URI: ${{ needs.build.outputs.image_uri }}
+          IMAGE_URI: ${{ steps.accept.outputs.image }}
           DEPLOYMENT_NAME: ${{ vars.DEPLOYMENT_NAME }}
           DEPLOYMENT_URL: ${{ vars.DEPLOYMENT_URL }}
           GCP_BUCKET_NAME: ${{ vars.GCP_BUCKET_NAME }}
@@ -622,21 +702,18 @@ jobs:
           GCP_CONNECTION_STRING_SECRET_ID: ${{ vars.GCP_CONNECTION_STRING_SECRET_ID }}
           GCP_CHATGPT_REDIRECT_SECRET_ID: ${{ vars.GCP_CHATGPT_REDIRECT_SECRET_ID }}
           CALENDAR_SYNC_JOB_NAME: ${{ vars.GCP_CALENDAR_SYNC_JOB_NAME }}
-          CALENDAR_SYNC_SCHEDULER_NAME: ${{ vars.GCP_CALENDAR_SYNC_SCHEDULER_NAME }}
-          CALENDAR_SYNC_SCHEDULE: ${{ vars.CALENDAR_SYNC_SCHEDULE }}
-          GCP_SCHEDULER_LOCATION: ${{ vars.GCP_SCHEDULER_LOCATION }}
         run: bash .github/scripts/deploy-calendar-sync-job.sh
 
       - name: Deploy intake preparation job production
+        if: steps.accept.outputs.phase == 'accepted'
         env:
-          IMAGE_URI: ${{ needs.build.outputs.image_uri }}
+          IMAGE_URI: ${{ steps.accept.outputs.image }}
           DEPLOYMENT_NAME: ${{ vars.DEPLOYMENT_NAME }}
           DEPLOYMENT_URL: ${{ vars.DEPLOYMENT_URL }}
           GCP_BUCKET_NAME: ${{ vars.GCP_BUCKET_NAME }}
           GCP_CLOUD_RUN_SERVICE: ${{ vars.GCP_CLOUD_RUN_SERVICE }}
           GCP_CONNECTION_STRING_SECRET_ID: ${{ vars.GCP_CONNECTION_STRING_SECRET_ID }}
           GCP_CHATGPT_REDIRECT_SECRET_ID: ${{ vars.GCP_CHATGPT_REDIRECT_SECRET_ID }}
-          GCP_SCHEDULER_LOCATION: ${{ vars.GCP_SCHEDULER_LOCATION }}
           RECEIPT_ANALYSIS_ENABLED: ${{ vars.RECEIPT_ANALYSIS_ENABLED || 'false' }}
           RECEIPT_ANALYSIS_VERTEX_AI_PROJECT_ID: ${{ vars.RECEIPT_ANALYSIS_VERTEX_AI_PROJECT_ID || env.GCP_PROJECT_ID }}
           RECEIPT_ANALYSIS_VERTEX_AI_LOCATION: ${{ vars.RECEIPT_ANALYSIS_VERTEX_AI_LOCATION || 'eu' }}
@@ -644,8 +721,9 @@ jobs:
         run: bash .github/scripts/deploy-intake-preparation-job.sh
 
       - name: Deploy Business lifecycle job production
+        if: steps.accept.outputs.phase == 'accepted'
         env:
-          IMAGE_URI: ${{ needs.build.outputs.image_uri }}
+          IMAGE_URI: ${{ steps.accept.outputs.image }}
           DEPLOYMENT_NAME: ${{ vars.DEPLOYMENT_NAME }}
           DEPLOYMENT_URL: ${{ vars.DEPLOYMENT_URL }}
           GCP_BUCKET_NAME: ${{ vars.GCP_BUCKET_NAME }}
@@ -653,21 +731,83 @@ jobs:
           GCP_CONNECTION_STRING_SECRET_ID: ${{ vars.GCP_CONNECTION_STRING_SECRET_ID }}
           GCP_CHATGPT_REDIRECT_SECRET_ID: ${{ vars.GCP_CHATGPT_REDIRECT_SECRET_ID }}
           BUSINESS_LIFECYCLE_JOB_NAME: ${{ vars.GCP_BUSINESS_LIFECYCLE_JOB_NAME }}
+        run: bash .github/scripts/deploy-business-lifecycle-job.sh
+
+      - name: Deploy production worker schedules
+        if: steps.accept.outputs.phase == 'accepted'
+        env:
+          GCP_CLOUD_RUN_SERVICE: ${{ vars.GCP_CLOUD_RUN_SERVICE }}
+          CALENDAR_SYNC_JOB_NAME: ${{ vars.GCP_CALENDAR_SYNC_JOB_NAME }}
+          CALENDAR_SYNC_SCHEDULER_NAME: ${{ vars.GCP_CALENDAR_SYNC_SCHEDULER_NAME }}
+          CALENDAR_SYNC_SCHEDULE: ${{ vars.CALENDAR_SYNC_SCHEDULE }}
+          BUSINESS_LIFECYCLE_JOB_NAME: ${{ vars.GCP_BUSINESS_LIFECYCLE_JOB_NAME }}
           BUSINESS_LIFECYCLE_SCHEDULER_NAME: ${{ vars.GCP_BUSINESS_LIFECYCLE_SCHEDULER_NAME }}
           BUSINESS_LIFECYCLE_SCHEDULE: ${{ vars.BUSINESS_LIFECYCLE_SCHEDULE }}
           GCP_SCHEDULER_LOCATION: ${{ vars.GCP_SCHEDULER_LOCATION }}
-        run: bash .github/scripts/deploy-business-lifecycle-job.sh
+        run: bash .github/scripts/deploy-production-worker-schedules.sh
+
+      - name: Promote production image
+        if: steps.accept.outputs.phase == 'accepted'
+        env:
+          DEPLOY_IMAGE: ${{ steps.accept.outputs.image }}
+        run: bash .github/scripts/update-deployment-image-tags.sh promote production "$DEPLOY_IMAGE"
+
+      - name: Record the serving production revision
+        id: release_revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SERVICE: ${{ vars.GCP_CLOUD_RUN_SERVICE }}
+          IMAGE: ${{ steps.accept.outputs.image }}
+          TAG: ${{ steps.accept.outputs.tag }}
+          PHASE: ${{ steps.accept.outputs.phase }}
+          REVISION: ${{ steps.accept.outputs.revision }}
+        run: |
+          revision=$(bash .github/scripts/verify-serving-revision.sh "$SERVICE" "$GCP_REGION" "$IMAGE" "$REVISION")
+          if [[ "$PHASE" == accepted ]]; then
+            python3 .github/scripts/release-attempt.py deployed "$TAG" "$revision"
+          fi
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
 
   production_smoke:
     name: Run production smoke tests
     needs: deploy_production
-    if: >-
-      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_dispatch' && inputs.target_environment == 'production' && github.ref == 'refs/heads/main')
+    if: needs.deploy_production.outputs.phase != 'published'
     uses: ./.github/workflows/uat.yml
     with:
       environment_name: production
+      expected_revision: ${{ needs.deploy_production.outputs.revision }}
       test_filter: Suite=Smoke
       require_uat_secret: false
       require_invoice_recipient: false
       artifact_name: glovelly-production-smoke-diagnostics
+
+  publish_release:
+    name: Publish GitHub Release
+    needs: [deploy_production, production_smoke]
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      RELEASE_STATE_BUCKET: ${{ vars.RELEASE_STATE_BUCKET }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ env.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - name: Confirm production smoke ran against the release and publish notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SERVICE: ${{ vars.GCP_CLOUD_RUN_SERVICE }}
+          IMAGE: ${{ needs.deploy_production.outputs.image }}
+          TAG: ${{ needs.deploy_production.outputs.tag }}
+          REVISION: ${{ needs.deploy_production.outputs.revision }}
+        run: |
+          test -n "$REVISION"
+          bash .github/scripts/verify-serving-revision.sh "$SERVICE" "$GCP_REGION" "$IMAGE" "$REVISION"
+          python3 .github/scripts/release-attempt.py publish "$TAG" "$REVISION"

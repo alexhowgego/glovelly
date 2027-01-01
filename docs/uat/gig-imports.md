@@ -13,6 +13,8 @@ Use these journeys when a change may affect MCP gig extraction, staged import ba
 
 > **Automation:** Backend integration and frontend component tests cover manual recovery, owner-scoped source inspection and navigation. Provider-backed PDF and Google Docs checks require staging credentials and manual review in Ubuntu CI.
 
+If you're checking recovery after the interactive app goes away, [start or join a staging test session](staging-worker-sessions.md) before testing the scheduled recovery path.
+
 1. Submit a synthetic booking email, a multi-date PDF, and an accessible Google Doc in turn. Confirm source, proposal, evidence and confidence remain visible, and a PDF is not automatically treated as a gig merely because it is a PDF.
 2. Override the treatment to **Gig information**, retry analysis, and confirm the override and source remain intact. Choose **Prepare gig drafts** and refresh while it runs; resume and verify the same batch is recovered.
 3. Confirm **Draft batch prepared** remains open with **Review import** and **Done**, and that no gig, expense, resource or set list exists before explicit commit. Open review and download the original source or Doc snapshot; inspect references, missing fields, confidence and duplicate warnings.

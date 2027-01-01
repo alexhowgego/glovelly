@@ -8,7 +8,7 @@ Use this checklist when changes touch gigs, user settings, Google OAuth, or Cale
 
 - You can sign in to the environment being tested.
 - Google Calendar OAuth is configured for the environment.
-- The Calendar sync worker or scheduled job is running for deployed environments.
+- In staging, [start or join a test session](staging-worker-sessions.md) before checking for Calendar updates.
 
 ## Connect Calendar
 
@@ -31,7 +31,7 @@ The Google Calendar card shows as connected. Glovelly creates or reuses a dedica
 ### Steps
 
 1. Create or identify one `Confirmed` gig, one `Completed` gig, one `Draft` gig, and one `Cancelled` gig.
-2. Wait for the scheduled Calendar sync to run, or ask an engineer to run the Calendar sync worker for the environment.
+2. Wait for the scheduled Calendar sync to run. In staging it checks every five minutes during a test session.
 3. Open the `Glovelly Gigs` calendar in Google Calendar.
 
 ### Expected Results

@@ -17,6 +17,8 @@ public sealed record StartupSettings(
     bool ShouldSeedDevelopmentData,
     bool ShouldSeedUatData)
 {
+    public string? ReleaseVersion { get; init; }
+
     public static StartupSettings From(IConfiguration configuration, IHostEnvironment environment)
     {
         const string devCorsPolicy = "FrontendDevelopment";
@@ -29,6 +31,7 @@ public sealed record StartupSettings(
         var deploymentName = configuration["App:DeploymentName"];
         var buildCommitId = configuration["App:BuildCommitId"];
         var buildTimestamp = configuration["App:BuildTimestamp"];
+        var releaseVersion = configuration["App:ReleaseVersion"];
         var publicBaseUri = GetPublicBaseUri(configuration["App:PublicBaseUrl"], environment, allowedCorsOrigins);
         var usePostgres = !string.IsNullOrWhiteSpace(glovellyConnectionString);
         var isDevelopment = environment.IsDevelopment();
@@ -51,7 +54,10 @@ public sealed record StartupSettings(
             isStaging,
             isTesting,
             ShouldSeedDevelopmentData: !usePostgres && !isTesting,
-            ShouldSeedUatData: isStaging);
+            ShouldSeedUatData: isStaging)
+        {
+            ReleaseVersion = releaseVersion,
+        };
     }
 
     public string BuildPublicUrl(string path)

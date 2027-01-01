@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Glovelly.Matching\Glovelly.Matching.csproj" />
+    <InternalsVisibleTo Include="Glovelly.Api.Tests" />
   </ItemGroup>
 
 </Project>

@@ -7,7 +7,7 @@ Compact, repo-specific context for future OpenCode sessions. Keep only facts an 
 - Glovelly is a personal business platform for authenticated music-work admin: clients, gigs, expenses/receipts, invoices, seller profile, Google Drive/email delivery, admin users, and a small MCP surface.
 - Backend: ASP.NET Core minimal API on .NET 10, EF Core, PostgreSQL when `ConnectionStrings:Glovelly` exists, EF in-memory otherwise. Shared package versions live in `Directory.Packages.props`; target framework/nullable/implicit usings live in `Directory.Build.props`.
 - Frontend: React 19 + TypeScript + Vite in `frontend/glovelly-web`; independent Astro sites live in `frontend/glovelly-landing` and `frontend/glovelly-guide`. `npm run build` is `tsc -b && vite build` for the authenticated app.
-- Deployment builds one Docker image: Vite `dist` is copied into ASP.NET Core `wwwroot`, then the API serves the SPA and API from one process. CI deploys same-repo PRs to shared Cloud Run staging and `main` to production.
+- Deployment builds one Docker image: Vite `dist` is copied into ASP.NET Core `wwwroot`, then the API serves the SPA and API from one process. CI deploys same-repo PRs and `main` to shared Cloud Run staging. Protected version tags promote the exact staging-tested `main` image to production; see `docs/engineering/deployment-pipeline.md`.
 
 ## Commands
 
@@ -62,6 +62,10 @@ dotnet tool run docfx docs/docfx.json --serve  # local handbook
 - Update `src/types.ts` whenever backend JSON shapes change.
 - When adding a frontend-consumed API prefix, update both `frontend/glovelly-web/vite.config.ts` proxy and `frontend/glovelly-web/public/sw.js` API bypass list, or local Vite/service-worker responses can hide backend data.
 
+## Releases
+
+- Draft or update a user-facing bullet in `CHANGELOG.md` under `Unreleased` in the PR that changes the behaviour. Include significant operator changes, where relevant. The release owner reviews the notes and chooses the version when cutting the release.
+
 ## Tests And Fixtures
 
 - Backend tests are integration-style xUnit tests in `backend/Glovelly.Api.Tests` using `WebApplicationFactory` and EF in-memory.
@@ -72,6 +76,7 @@ dotnet tool run docfx docs/docfx.json --serve  # local handbook
 - When changing terminal frontend feedback, update the relevant UAT journey and retain its notification, persistent-error, and mobile-placement coverage.
 - Do not run Playwright UAT or documentation-capture tests locally. The pinned Chromium is unsupported on the local macOS runner, and documentation capture also requires staging-only credentials. Run them in the Ubuntu CI pipeline instead.
 - Documentation captures use the isolated `Glovelly Docs` staging fixture. CI resets it before/after the suite, writes candidates to `TestResults/documentation-captures/`, compares them with `frontend/glovelly-guide/public/screenshots/`, and uploads a non-blocking review artifact/PR comment. Review candidates before adding or replacing checked-in PNGs; never create substitute screenshots manually.
+- Staging deploys the private worker dispatcher and its single Scheduler trigger; production deploys direct worker schedules. See `docs/engineering/staging-worker-sessions.md` for provisioning and one-time cutover. Keep Glovelly Docs out of Staging Tester; the normal capture job does not start a worker session.
 - Guide screenshots are paired `*-light.png` and `*-dark.png` assets. Select pairs with the active Starlight `[data-theme]` attribute, not `<picture>` `prefers-color-scheme`, which does not follow the guide's theme toggle. The dark asset is Glovelly's actual `dark` product preference, not another product theme.
 
 ## Local And Secrets

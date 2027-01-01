@@ -6,6 +6,7 @@ public static class AdministrativePermissions
     public const string ManageLicences = "ManageLicences";
     public const string ManageSystem = "ManageSystem";
     public const string ManagePermissions = "ManagePermissions";
+    public const string StartStagingTestSession = "StartStagingTestSession";
 }
 
 public enum AdministrativePermissionSet
@@ -13,6 +14,7 @@ public enum AdministrativePermissionSet
     UserAdministrator,
     LicenseAdministrator,
     SuperAdministrator,
+    StagingTester,
 }
 
 public static class AdministrativePermissionSets
@@ -35,6 +37,9 @@ public static class AdministrativePermissionSets
                     permissions.Add(AdministrativePermissions.ManageLicences);
                     permissions.Add(AdministrativePermissions.ManageSystem);
                     permissions.Add(AdministrativePermissions.ManagePermissions);
+                    break;
+                case AdministrativePermissionSet.StagingTester:
+                    permissions.Add(AdministrativePermissions.StartStagingTestSession);
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(permissionSets), permissionSet, "Unknown administrative permission set.");

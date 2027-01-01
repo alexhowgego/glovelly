@@ -104,5 +104,14 @@ describe('compact workspace shell', () => {
     expect(props.onOpenUserSettings).toHaveBeenCalledOnce()
     expect(screen.getByLabelText('Dashboard summary')).toBeDefined()
     expect(screen.getByRole('menuitem', { name: 'Sign out' })).toBeDefined()
+    expect(screen.queryByRole('menuitem', { name: 'Staging tools' })).toBeNull()
+  })
+
+  it('offers staging tools only in the profile menu when enabled', () => {
+    const onOpenStagingTools = vi.fn()
+    renderShell('gigs', { isProfileMenuOpen: true, onOpenStagingTools })
+    expect(within(screen.getByRole('navigation', { name: 'Primary' })).queryByText('Staging tools')).toBeNull()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Staging tools' }))
+    expect(onOpenStagingTools).toHaveBeenCalledOnce()
   })
 })

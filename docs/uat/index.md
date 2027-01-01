@@ -55,3 +55,10 @@ When a journey fails, record:
 - Any visible error message.
 
 Do not continue changing the same records after a serious failure unless the engineer or release owner asks you to. A clean reproduction is more useful than a heavily edited test record.
+
+## Product Release Information
+
+**Manual UAT**
+
+- In tagged production, verify the signed-in footer shows the deployed version and **What’s new**. Open and close it with the keyboard, check the notes against that version’s GitHub Release, and verify they fit on mobile.
+- In staging or an unversioned build, verify the footer still shows build identity without **What’s new**. A signed-out request to `/app/release-notes` must not receive the notes.

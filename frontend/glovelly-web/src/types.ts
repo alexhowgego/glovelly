@@ -879,7 +879,12 @@ export type ThemePreference =
   | 'velvet-rope'
 export type AppMetadata = {
   title: string
+  revision?: string | null
+  releaseVersion?: string | null
   deploymentName: string | null
   commitId: string | null
   buildTimestamp: string | null
+  stagingTestSessionsEnabled?: boolean
 }
+
+export type StagingTestSession = { expiresAt: string | null; serverTime: string }
