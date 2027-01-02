@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { InvoiceActionConfirmation } from './InvoiceActionConfirmation'
+import { RecordDetailDialog } from './RecordDetailDialog'
 import { useInvoiceActionConfirmation } from '../hooks/useInvoiceActionConfirmation'
 import type { InvoiceActionRequest } from '../hooks/useInvoiceActionConfirmation'
 import type { EntitlementSnapshot, Invoice } from '../types'
@@ -40,6 +41,29 @@ describe('single invoice issuance confirmation', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     fireEvent(screen.getByTestId('invoice-issue-confirmation'), new Event('cancel', { bubbles: true, cancelable: true }))
     expect(finish.mock.calls).toEqual([[null], [null]])
+  })
+
+  it('restores focus to the initiating control in invoice details', () => {
+    render(<RecordDetailDialog title="Invoice details" onClose={vi.fn()}><button>Issue from details</button></RecordDetailDialog>)
+    const trigger = screen.getByRole('button', { name: 'Issue from details' })
+    trigger.focus()
+    const confirmation = render(<InvoiceActionConfirmation request={request} onFinish={vi.fn()} />)
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }))
+    confirmation.unmount()
+    expect(document.activeElement).toBe(trigger)
+  })
+
+  it('shows inline errors and disables confirmation and cancellation while busy', () => {
+    const finish = vi.fn()
+    render(<InvoiceActionConfirmation request={request} onFinish={finish} busy error="Unable to issue invoice." />)
+    expect(screen.getByRole('alert').textContent).toBe('Unable to issue invoice.')
+    for (const name of ['Cancel', 'Issue invoice']) {
+      const button = screen.getByRole<HTMLButtonElement>('button', { name })
+      expect(button.disabled).toBe(true)
+      fireEvent.click(button)
+    }
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
+    expect(finish).not.toHaveBeenCalled()
   })
 
   it('requires issue-and-publish for drafts without a watermarked alternative', () => {

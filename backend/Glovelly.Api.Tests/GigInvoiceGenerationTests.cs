@@ -245,6 +245,61 @@ public sealed class GigInvoiceGenerationTests : IClassFixture<GlovellyApiFactory
     }
 
     [Fact]
+    public async Task GenerateIssueAndRegenerateInvoice_PreservesSupportedPdfText()
+    {
+        const string title = "Winter Concert — Late Set";
+        const string venue = "Cafe\u0301 (East) \\ 東京 £25";
+        var token = TestContext.Current.CancellationToken;
+        var createResponse = await _client.PostAsJsonAsync("/gigs", new
+        {
+            clientId = TestData.FoxAndFinchId,
+            title,
+            date = "2026-06-20",
+            venue,
+            fee = 100m,
+            status = 1,
+        }, token);
+        createResponse.EnsureSuccessStatusCode();
+        var gig = await createResponse.Content.ReadFromJsonAsync<JsonElement>(JsonOptions, token);
+        var gigId = gig.GetProperty("id").GetGuid();
+
+        var generateResponse = await _client.PostAsync($"/gigs/{gigId}/generate-invoice", null, token);
+        Assert.Equal(HttpStatusCode.Created, generateResponse.StatusCode);
+        var invoice = await generateResponse.Content.ReadFromJsonAsync<JsonElement>(JsonOptions, token);
+        var invoiceId = invoice.GetProperty("id").GetGuid();
+
+        Assert.Contains($"{title} at {venue}", invoice.GetProperty("description").GetString());
+        Assert.Contains("(DRAFT)", await AssertPdfTextAsync());
+
+        var issueResponse = await _client.PutAsJsonAsync($"/invoices/{invoiceId}/status", new { status = "Issued" }, token);
+        issueResponse.EnsureSuccessStatusCode();
+        var issued = await issueResponse.Content.ReadFromJsonAsync<JsonElement>(JsonOptions, token);
+        Assert.DoesNotContain("(DRAFT)", await AssertPdfTextAsync());
+
+        var regenerateResponse = await _client.PostAsync($"/invoices/{invoiceId}/regenerate-pdf", null, token);
+        regenerateResponse.EnsureSuccessStatusCode();
+        var regenerated = await regenerateResponse.Content.ReadFromJsonAsync<JsonElement>(JsonOptions, token);
+        Assert.Equal("Current", regenerated.GetProperty("documentState").GetString());
+        Assert.NotEqual(issued.GetProperty("pdfStorageKey").GetString(), regenerated.GetProperty("pdfStorageKey").GetString());
+        Assert.DoesNotContain("(DRAFT)", await AssertPdfTextAsync());
+
+        var storedGig = await _client.GetFromJsonAsync<JsonElement>($"/gigs/{gigId}", JsonOptions, token);
+        Assert.Equal(title, storedGig.GetProperty("title").GetString());
+        Assert.Equal(venue, storedGig.GetProperty("venue").GetString());
+
+        async Task<string> AssertPdfTextAsync()
+        {
+            var pdfBytes = await _client.GetByteArrayAsync($"/invoices/{invoiceId}/pdf", token);
+            var pdfText = Encoding.ASCII.GetString(pdfBytes);
+            Assert.Contains("/BaseFont /Helvetica /Encoding /WinAnsiEncoding", pdfText);
+            Assert.Contains("/BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding", pdfText);
+            Assert.Contains(@"(In respect of Winter Concert \227 Late Set at Caf\351 \(East\) \\ ?? \24325", pdfText);
+            Assert.Contains(@"(Performance fee for Winter Concert \227 Late Set", pdfText);
+            return pdfText;
+        }
+    }
+
+    [Fact]
     public async Task GenerateInvoice_FromGig_WhenAlreadyInvoiced_ReturnsConflict()
     {
         var createGigResponse = await _client.PostAsJsonAsync("/gigs", new

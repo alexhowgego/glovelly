@@ -29,6 +29,7 @@ import {
 import type {
   Client,
   Gig,
+  GigCloneOptions,
   GigExternalResource,
   GigExternalResourceAttachment,
   GigExternalResourceForm,
@@ -595,44 +596,37 @@ export function useGigsWorkspace({
     setIsGigEditorOpen(true)
   }
 
-  const cloneSelectedGig = async () => {
-    if (!selectedGig) {
-      setGigStatus('Select a gig before cloning it.')
-      return
-    }
+  const cloneGig = async (sourceId: string, { title, date, includeExpenses }: GigCloneOptions) => {
+    const source = gigsById.get(sourceId)
+    if (!source) throw new Error('The source gig is no longer available.')
 
     if (
       hasUnsavedGigEditorChanges() &&
       !window.confirm('Discard unsaved gig changes and clone the selected gig?')
     ) {
-      return
+      return false
     }
 
-    const includeExpenses =
-      selectedGig.expenses.length > 0 &&
-      window.confirm('Clone this gig with its expenses? Receipts and invoice links will not be copied.')
-
     setIsGigLoading(true)
-    setGigStatus('Cloning selected gig...')
 
     try {
       const response = await fetchWithSession(
         buildApiUrl('/gigs'),
         jsonRequestInit('POST', {
-          clientId: selectedGig.clientId,
-          title: selectedGig.title,
-          date: selectedGig.date,
-          venue: selectedGig.venue,
-          fee: selectedGig.fee,
-          travelMiles: selectedGig.travelMiles,
-          passengerCount: selectedGig.passengerCount,
-          notes: selectedGig.notes,
-          wasDriving: selectedGig.wasDriving,
-          type: selectedGig.type,
+          clientId: source.clientId,
+          title,
+          date,
+          venue: source.venue,
+          fee: source.fee,
+          travelMiles: source.travelMiles,
+          passengerCount: source.passengerCount,
+          notes: source.notes,
+          wasDriving: source.wasDriving,
+          type: source.type,
           status: 'Draft',
           invoiceId: null,
           expenses: includeExpenses
-            ? selectedGig.expenses
+            ? source.expenses
                 .slice()
                 .sort((left, right) => left.sortOrder - right.sortOrder)
                 .map((expense, index) => ({
@@ -652,7 +646,7 @@ export function useGigsWorkspace({
           'Your session expired. Sign in again to keep managing gigs.'
         )
       ) {
-        return
+        return false
       }
 
       if (!response.ok) {
@@ -672,8 +666,7 @@ export function useGigsWorkspace({
       setGigStatus('Update any details before saving.')
       revealGig(savedGig, nextGigs)
       setIsGigEditorOpen(true)
-    } catch (error) {
-      notifications.error(error instanceof Error ? error.message : 'Unable to clone gig.')
+      return true
     } finally {
       setIsGigLoading(false)
     }
@@ -1472,7 +1465,7 @@ export function useGigsWorkspace({
 
   return {
     applyGigs,
-    cloneSelectedGig,
+    cloneGig,
     closeGigEditor,
     cancelExternalResourceEdit,
     completedGigCount: gigs.filter((gig) => gig.status === 'Completed').length,

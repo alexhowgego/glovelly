@@ -242,15 +242,41 @@
   flex-wrap: wrap;
 }
 
-.product-release-notes {
-  flex: 1 0 100%;
+.footer-build-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6em;
+  max-width: 100%;
   overflow-wrap: anywhere;
-  font-size: 0.9rem;
 }
 
-.product-release-notes summary {
-  width: fit-content;
+.release-notes-trigger {
+  flex: none;
+  border: 0;
+  border-inline-start: 1px solid var(--surface-border);
+  background: transparent;
+  color: inherit;
+  padding: 0 0 0 0.6em;
+  font: inherit;
+  text-decoration: underline;
   cursor: pointer;
+}
+
+.product-release-notes:not([open]) {
+  display: none;
+}
+
+.product-release-notes[open] {
+  display: block;
+  width: min(calc(100% - 2rem), 36rem);
+  max-height: calc(100dvh - 2rem);
+  color: var(--text);
+  font-size: 0.95rem;
+  letter-spacing: normal;
+}
+
+.product-release-notes::backdrop {
+  background: color-mix(in srgb, #1a1410 42%, transparent);
 }
 
 .product-release-notes li + li {

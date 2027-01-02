@@ -87,6 +87,7 @@ export function AppShell({
   themePreference,
 }: AppShellProps) {
   const [isReturnToTopVisible, setIsReturnToTopVisible] = useState(false)
+  const showReleaseNotesPreview = import.meta.env.DEV || appMetadata.deploymentName?.toLowerCase() === 'staging'
   const profileDisplayName = authUser?.name?.trim() || authUser?.email || 'User'
   const profileImageUrl = authUser?.profileImageUrl?.trim() || ''
   const profileInitials = profileDisplayName
@@ -354,14 +355,16 @@ export function AppShell({
             Terms of Service
           </a>
         </nav>
-        <p className="build-meta">
-          {appMetadata.releaseVersion
-            ? `Glovelly ${appMetadata.releaseVersion}`
-            : `${appMetadata.deploymentName ? `${appMetadata.deploymentName} \u2022 ` : ''}${formatBuildMetadata(appMetadata.commitId, appMetadata.buildTimestamp)}`}
-        </p>
-        {authUser && appMetadata.releaseVersion && (
-          <ProductReleaseNotes key={appMetadata.releaseVersion} version={appMetadata.releaseVersion} />
-        )}
+        <div className="build-meta footer-build-meta">
+          <span>
+            {appMetadata.releaseVersion
+              ? `Glovelly ${appMetadata.releaseVersion}`
+              : `${appMetadata.deploymentName ? `${appMetadata.deploymentName} \u2022 ` : ''}${formatBuildMetadata(appMetadata.commitId, appMetadata.buildTimestamp)}`}
+          </span>
+          {authUser && (appMetadata.releaseVersion || showReleaseNotesPreview) && (
+            <ProductReleaseNotes key={appMetadata.releaseVersion ?? 'preview'} version={appMetadata.releaseVersion ?? null} />
+          )}
+        </div>
       </div>
 
       <button

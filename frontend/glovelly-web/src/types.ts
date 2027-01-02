@@ -796,6 +796,8 @@ export type InvoiceQuickFilter =
   | 'paid'
   | 'income-this-financial-year'
 
+export type GigCloneOptions = Pick<Gig, 'title' | 'date'> & { includeExpenses: boolean }
+
 export type GigForm = {
   clientId: string
   title: string

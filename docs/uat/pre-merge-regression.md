@@ -336,30 +336,35 @@ Expected result: only planned gigs with no linked invoice can be deleted. Linked
 
 ## Cloning A Gig
 
-> **Automation:** Manual UAT
+> **Automation:** `Glovelly.Uat.Tests.GigCloningTests` covers draft creation from every source status, keeping and changing the title and date, and mobile cancellation. Use the checks below for device layout and the remaining cases.
 
 ### Without Expenses
 
-1. Create or identify a saved gig with a fee, date, venue, notes, and driving details.
-2. Select the gig in Gigs.
-3. Click `Clone gig`.
-4. If the gig has expenses, decline the expenses prompt.
-5. Confirm a new gig is created and immediately opens in the edit pane.
-6. Confirm the cloned gig has the same core details as the original, starts in `Draft` status, has no linked invoice, and has no copied expenses.
-7. Change at least one identifying detail, such as date or title, then save.
+1. Select a saved gig with a fee, date, venue, notes, and driving details, and no expenses.
+2. Click `Clone gig`. Confirm `New gig title` and `New gig date` show the saved values and there is no `Copy expenses` checkbox.
+3. Leave the title and date as they are and confirm with `Clone gig`.
+4. Confirm the `Gig cloned.` notification appears and a separate saved `Draft` opens in the editor with the original title, date, and core details, no linked invoice, and no expenses.
 
-Expected result: cloning creates a separate `Draft` gig record, opens it for editing straight away, and never copies invoice linkage.
+### Change the Title and Date or Cancel
+
+1. On tablet and phone, open `Clone gig`. Confirm the title field, date picker, and both actions fit and remain usable. Change the title and pick today's date or a different date using the native control.
+2. Select `Cancel`. Confirm no gig was created and focus returns to the `Clone gig` button. Repeat using `Escape` with a keyboard.
+3. Reopen the dialog and confirm the original title and date are back. Try to confirm first with only spaces in the title, then with a valid title but no date. Confirm both fields are required and no gig is created.
+4. Enter a different title and pick a valid date different from the original, then confirm. Check the saved draft opens with those values, even if the existing filters would hide it. Confirm the source title and date are unchanged.
+5. Edit a gig without saving, then open and cancel `Clone gig`. Confirm the edits are still there. Open it again, confirm, and decline the discard prompt. Confirm the edits remain and no gig is created.
 
 ### With Expenses
 
-1. Select a saved gig with at least one expense and, ideally, at least one receipt attachment.
-2. Click `Clone gig`.
-3. Accept the expenses prompt.
-4. Confirm the cloned gig opens in the edit pane in `Draft` status with copied expense descriptions and amounts.
-5. Confirm copied expenses have no receipt attachments.
-6. Save the cloned gig, then generate an invoice from it.
+1. Select a saved gig with at least one expense and, ideally, a receipt attachment.
+2. Click `Clone gig`. Leave `Copy expenses` unchecked and confirm the new draft has no expenses.
+3. Return to the source and clone it again, this time checking `Copy expenses`.
+4. Confirm the new draft has the copied expense descriptions and amounts but no receipt attachments or invoice linkage. Confirm the source is unchanged.
 
-Expected result: expenses are copied only when accepted, receipt attachments are not copied, and any invoice generated from the clone is a new invoice linked only to the cloned gig.
+### Request Failure
+
+1. Open `Clone gig`, change the title and date, and select `Copy expenses` if offered. Use browser DevTools to block the gig creation request before confirming.
+2. Confirm. Check that the error appears inside the dialog, the chosen options remain, and no success notification appears. The controls must remain usable on mobile.
+3. Unblock the request and retry. Confirm a single draft opens with the chosen options and the success notification appears after the dialog closes.
 
 ## Gig Attachments
 
