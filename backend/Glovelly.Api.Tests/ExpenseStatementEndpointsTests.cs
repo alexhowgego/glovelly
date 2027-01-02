@@ -183,15 +183,18 @@ public sealed class ExpenseStatementEndpointsTests : IClassFixture<GlovellyApiFa
         Assert.DoesNotContain(lines, line => line.GetProperty("description").GetString() == "Hotel");
     }
 
-    [Fact]
-    public async Task Pdf_ReturnsDownloadablePdfWithoutMutatingGigInvoiceState()
+    [Theory]
+    [InlineData("PDF expenses", "PDF expenses")]
+    [InlineData("Winter Concert — Late Set", @"Winter Concert \227 Late Set")]
+    [InlineData("Winter Concert \uFFFE Late Set", "Winter Concert ? Late Set")]
+    public async Task Pdf_ReturnsDownloadablePdfWithoutMutatingGigInvoiceState(string title, string pdfTitle)
     {
         var gig = await CreateGigAsync(
-            "PDF expenses",
+            title,
             "2026-07-04",
-            "Studio",
+            "Beyoncé O’Connor Studio",
             [new("Taxi", 18.90m)]);
-        await UploadReceiptAsync(gig.GigId, gig.ExpenseIds[0], "taxi.pdf", "taxi receipt");
+        await UploadReceiptAsync(gig.GigId, gig.ExpenseIds[0], "Café–receipt.pdf", "taxi receipt");
 
         var response = await _client.PostAsJsonAsync("/expense-statements/pdf", new
         {
@@ -208,14 +211,19 @@ public sealed class ExpenseStatementEndpointsTests : IClassFixture<GlovellyApiFa
         var pdfText = Encoding.ASCII.GetString(await response.Content.ReadAsByteArrayAsync(TestContext.Current.CancellationToken));
         Assert.StartsWith("%PDF-1.4", pdfText);
         Assert.Contains("Expense Statement", pdfText);
-        Assert.Contains("PDF expenses", pdfText);
+        Assert.Contains("/BaseFont /Helvetica /Encoding /WinAnsiEncoding", pdfText);
+        Assert.Contains("/BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding", pdfText);
+        Assert.Contains($"(2026-07-04 - {pdfTitle})", pdfText);
+        Assert.Contains(@"(Beyonc\351 O\222Connor Studio)", pdfText);
         Assert.Contains("Taxi", pdfText);
         Assert.Contains("Receipt Appendix", pdfText);
-        Assert.Contains("taxi.pdf", pdfText);
+        Assert.Contains($"({pdfTitle} - Taxi)", pdfText);
+        Assert.Contains(@"(Caf\351\226receipt.pdf", pdfText);
 
         var gigResponse = await _client.GetAsync($"/gigs/{gig.GigId}", TestContext.Current.CancellationToken);
         gigResponse.EnsureSuccessStatusCode();
         var currentGig = await gigResponse.Content.ReadFromJsonAsync<JsonElement>(JsonOptions, TestContext.Current.CancellationToken);
+        Assert.Equal(title, currentGig.GetProperty("title").GetString());
         Assert.Equal(JsonValueKind.Null, currentGig.GetProperty("invoiceId").ValueKind);
         Assert.Equal(JsonValueKind.Null, currentGig.GetProperty("invoicedAt").ValueKind);
     }

@@ -6,6 +6,7 @@ Notable changes to the Glovelly app and API. Stable release tags use
 ## [Unreleased]
 
 - Open **What’s new** next to the version without shifting the footer. Preview the same dialog in staging and local development.
+- Em dashes, common Western accents, and symbols like £ now display and copy correctly in generated invoice and expense statement PDFs.
 
 ## [1.0.1] - 2027-01-01
 

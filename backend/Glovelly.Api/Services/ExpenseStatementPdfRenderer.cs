@@ -134,8 +134,8 @@ public sealed class ExpenseStatementPdfRenderer : IExpenseStatementPdfRenderer
             {
                 "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj",
                 $"2 0 obj << /Type /Pages /Count {pageCount} /Kids [{string.Join(' ', Enumerable.Range(0, pageCount).Select(index => $"{5 + (index * 2)} 0 R"))}] >> endobj",
-                "3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj",
-                "4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >> endobj"
+                $"3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding {PdfTextEncoder.FontEncoding} >> endobj",
+                $"4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding {PdfTextEncoder.FontEncoding} >> endobj"
             };
 
             for (var index = 0; index < pageCount; index++)
@@ -185,20 +185,12 @@ public sealed class ExpenseStatementPdfRenderer : IExpenseStatementPdfRenderer
 
         public void DrawText(double x, double y, string text, string fontName, double fontSize, double gray)
         {
-            _append($"{Format(gray)} g BT /{fontName} {Format(fontSize)} Tf {Format(x)} {Format(y)} Td ({EscapePdfText(text)}) Tj ET\n");
+            _append($"{Format(gray)} g BT /{fontName} {Format(fontSize)} Tf {Format(x)} {Format(y)} Td ({PdfTextEncoder.EscapeLiteral(text)}) Tj ET\n");
         }
 
         private static string Format(double value)
         {
             return value.ToString("0.##", CultureInfo.InvariantCulture);
         }
-    }
-
-    private static string EscapePdfText(string value)
-    {
-        return value
-            .Replace("\\", "\\\\", StringComparison.Ordinal)
-            .Replace("(", "\\(", StringComparison.Ordinal)
-            .Replace(")", "\\)", StringComparison.Ordinal);
     }
 }
