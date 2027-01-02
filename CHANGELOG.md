@@ -5,6 +5,8 @@ Notable changes to the Glovelly app and API. Stable release tags use
 
 ## [Unreleased]
 
+## [1.0.2] - 2027-01-02
+
 - Choose a title, date, and whether to copy expenses before creating a draft with **Clone gig**.
 - Open **What’s new** next to the version without shifting the footer. Preview the same dialog in staging and local development.
 - Em dashes, common Western accents, and symbols like £ now display and copy correctly in generated invoice and expense statement PDFs.
