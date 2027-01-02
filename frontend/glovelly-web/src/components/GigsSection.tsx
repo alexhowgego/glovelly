@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { RecordWorkspace } from './RecordWorkspace'
 import { RecordVisualOverview } from './RecordVisualOverview'
 import { GoogleMapsLocationLink, RecordMapPreview } from './RecordMapPreview'
@@ -6,6 +6,7 @@ import { RecordActionDock } from './RecordActionDock'
 import { gigLocationQuery } from '../recordLocationSource'
 import type { FormEvent } from 'react'
 import { GigAttachmentsPanel } from './GigAttachmentsPanel'
+import { GigCloneConfirmation } from './GigCloneConfirmation'
 import { GigEditorPanel } from './GigEditorPanel'
 import { GigExpensesPanel } from './GigExpensesPanel'
 import { TrashIcon } from './TrashIcon'
@@ -15,6 +16,7 @@ import { formatCurrency, formatDate, formatGigStatus, formatGigType } from '../f
 import type {
   Client,
   Gig,
+  GigCloneOptions,
   GigExternalResource,
   GigExternalResourceAttachment,
   GigExternalResourceForm,
@@ -65,7 +67,7 @@ type GigsSectionProps = {
   onEstimateMileage: () => void
   onDeleteGig: () => void
   onDownloadExpenseAttachment: (expense: GigExpenseForm, attachmentId: string) => void
-  onCloneGig: () => void
+  onCloneGig: (id: string, options: GigCloneOptions) => Promise<boolean>
   onOpenClient: (clientId: string) => void
   onOpenLinkedInvoice: () => void
   onSessionExpired: (message: string) => void
@@ -167,6 +169,7 @@ export function GigsSection({
   selectedGigs,
 }: GigsSectionProps) {
   const detail = useRecordDetail<'resources' | 'expenses'>(selectedGig?.id, true)
+  const [cloneRequest, setCloneRequest] = useState<{ source: Gig; trigger: HTMLButtonElement } | null>(null)
   useEffect(() => {
     onDetailContextChange(detail.kind && selectedGig ? selectedGig.id : null)
     return () => onDetailContextChange(null)
@@ -440,8 +443,11 @@ export function GigsSection({
               </button>
               <button
                 className="ghost-button"
-                onClick={onCloneGig}
+                onClick={event => {
+                  if (selectedGig) setCloneRequest({ source: selectedGig, trigger: event.currentTarget })
+                }}
                 type="button"
+                aria-haspopup="dialog"
                 disabled={isGigLoading || !selectedGig}
               >
                 Clone gig
@@ -558,6 +564,12 @@ export function GigsSection({
             onUpdateGigField={onUpdateGigField}
           />
         </div>
+        {cloneRequest && <GigCloneConfirmation
+          source={cloneRequest.source}
+          trigger={cloneRequest.trigger}
+          onCancel={() => setCloneRequest(null)}
+          onClone={onCloneGig}
+        />}
     </RecordWorkspace>
   )
 }

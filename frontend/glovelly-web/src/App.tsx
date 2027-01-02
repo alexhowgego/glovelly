@@ -273,7 +273,7 @@ function App({ appMetadata }: AppProps) {
   const {
     applyGigs,
     cancelExternalResourceEdit,
-    cloneSelectedGig,
+    cloneGig,
     closeGigEditor,
     closeExpenseStatement,
     completedGigCount,
@@ -1733,7 +1733,7 @@ function App({ appMetadata }: AppProps) {
         onDeleteGig={deleteGig}
         onDownloadExpenseAttachment={downloadExpenseAttachment}
         onDownloadExternalResourceAttachment={downloadExternalResourceAttachment}
-        onCloneGig={cloneSelectedGig}
+        onCloneGig={cloneGig}
         onOpenClient={openClientShortcut}
         onOpenLinkedInvoice={openSelectedGigInvoice}
         onSessionExpired={expireSession}
